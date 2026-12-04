@@ -15,7 +15,7 @@ depends: [
   "ocaml" {>= "4.14"}
   "dune" {>= "3.18"}
   "graphql-select" {= version}
-  "openapi-runtime"
+  "openapi-runtime" {>= "0.1.0"}
   "jsont" {>= "0.4.0"}
   "bytesrw" {>= "0.1.0" & with-test}
   "ptime" {>= "1.2.0" & with-test}
