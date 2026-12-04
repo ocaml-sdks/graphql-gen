@@ -1,29 +1,40 @@
-(** GraphQL over openapi-runtime: GitHub's API v4 ([POST /graphql], with
-    [{"query", "variables", "operationName"}]), or another GraphQL API;
-    documents written by hand ({!op}) or typed selections
-    ({!Query.op}, {!Mutation.op}: {!Graphql_select}).
+(** Send GraphQL requests with openapi-gen's runners.
 
-    An operation is an [Openapi_runtime.op]: every runner, retry rule and
-    pacing applies. The server answers [{"data", "errors"}], with status
-    200 even with errors:
+    GraphQL APIs, such as GitHub's API v4, are not described by OpenAPI.
+    This module makes a GraphQL request an {b operation}, a value of type
+    ['a Openapi_runtime.op] that describes a request and how to decode its
+    response. Any of openapi-gen's {b runners} sends it: with Lwt, Eio or
+    Async, natively, or with Lwt in JavaScript. The runner's credentials,
+    retries, pacing and logs then apply to GraphQL requests as they do to
+    REST ones.
 
-    - with data, the operation returns a reply
-      ({!Graphql_select.Response.reply}): [data] and [errors] (a partial
-      result, if any errors);
-    - without data, its errors fail the operation (with the runners'
-      [Openapi_runner.Unexpected] error, status 200, whose body {!val-errors}
-      decodes), so that the API's retry rules classify them: {!classify}
-      makes rate limits reported in a 200 rate limits (by their code:
-      GitHub's [RATE_LIMITED], Linear's [RATELIMITED], Shopify's
-      [THROTTLED]; or any error with [x-ratelimit-remaining: 0]), waiting
-      as [Retry-After] or [x-ratelimit-reset] say.
+    The request is a [POST] to [/graphql], whose body is the document and
+    its variables. The document is written by hand, for {!op}, or printed
+    from a typed query of {!Graphql_select}, by {!Query.op} and
+    {!Mutation.op}. With a runner [Github] for GitHub's API, this function
+    gets the login of the token's owner with Lwt:
+    {[
+      module Graphql = Graphql_select_openapi.Make (Github.Runner)
 
-    GitHub's documentation: a query costs points (at least 1, more for
-    large connections) from a budget of 5,000 an hour; connections take
-    [first] or [last] (1 to 100), with at most 500,000 nodes in all; a
-    query taking more than 10 seconds is stopped with a 502 or a 504,
-    which counts against the budget. Queries are sent again after a 502 or
-    504 (they are idempotent: see {!op}), mutations are not. *)
+      let login client : (string, Graphql_select_openapi.failure) result Lwt.t =
+        let query = Github_graphql.(Query.viewer User.login) in
+        Graphql.run client (Graphql_select_openapi.Query.op query)
+    ]}
+    [Github] is [Openapi_lwt.Make (Github_v4)], where [Github_v4] gives
+    GitHub's base URL, credentials and retry rules, as the README shows.
+    [Github_graphql] holds a few of GitHub's types, written by hand in the
+    repository's tests.
+
+    GitHub documents these limits for its GraphQL API. A query costs
+    points, at least one and more for large connections, from a budget of
+    5,000 points an hour. A connection takes a [first] or [last] argument
+    from 1 to 100, and a query asks for at most 500,000 nodes in all. A
+    query that takes more than 10 seconds is stopped with a 502 or a 504
+    status, and still counts against the budget. The runners send a query
+    again after a 5xx status, since queries are idempotent, but not a
+    mutation. *)
+
+(** {1 Documents written by hand} *)
 
 val op :
   ?base_url:string ->
@@ -34,30 +45,69 @@ val op :
   query:string ->
   'a Jsont.t ->
   'a Graphql_select.Response.reply Openapi_runtime.op
-(** [op ~query data]: the request for a GraphQL document, its [data]
-    decoded with the codec. [path] defaults to [/graphql], relative to the
-    base URL (GitHub's: [https://api.github.com/graphql]). A client's base
-    URL overrides [base_url]: with GitHub Enterprise Server, whose REST API
-    is under [https://HOST/api/v3] and GraphQL API at
-    [https://HOST/api/graphql], use a client with base URL
-    [https://HOST/api]. [idempotent]: by default, whether the document is
-    not a [mutation]. *)
+(** [op ~query data] is the operation that sends the GraphQL document
+    [query] and decodes the response's [data] with the codec [data].
+
+    - [variables] are the values of the document's variables, by name.
+      {!var} encodes one.
+    - [operation_name] names the operation to run, when the document has
+      several.
+    - [path] is the path of the GraphQL endpoint, by default [/graphql],
+      relative to the base URL. GitHub's base URL is
+      [https://api.github.com], so its endpoint is
+      [https://api.github.com/graphql].
+    - [base_url] is the operation's own base URL. A runner's [~base_url],
+      or a client's base URL, overrides it. GitHub Enterprise Server has
+      its REST API under [https://HOST/api/v3] and its GraphQL API at
+      [https://HOST/api/graphql], so use a client with the base URL
+      [https://HOST/api].
+    - [idempotent] says whether the runners may send the request again
+      after a failure that it may have survived, such as a timeout. By
+      default, the request is idempotent unless the document starts with
+      [mutation], as {!Graphql_select.Request.is_mutation} tells.
+
+    A GraphQL server answers with data, errors or both, and with status
+    200 even when there are errors. When the response has data, the
+    operation gives a reply with the data and the errors, if any: a
+    partial result when there are both. {!data} turns the reply into a
+    result. When the response has errors and no data, the operation
+    fails, as it does with a response that does not decode: the runners
+    report an [Openapi_runner.Unexpected] error with status 200, whose
+    body {!val-errors} decodes. The errors then go through the API's retry
+    rules, so that {!classify} can recognise a rate limit among them. A
+    response with neither data nor errors gives a reply with no data and
+    no errors. *)
 
 val var : 'a Jsont.t -> 'a -> Jsont.json
-(** A variable's value, with a codec. Raises [Invalid_argument] if it
-    cannot be encoded. *)
+(** [var codec v] is the value of a variable, [v] encoded with [codec], for
+    [~variables]. Raises [Invalid_argument] if [codec] cannot encode [v]. *)
 
 val data : 'a Graphql_select.Response.reply -> ('a, Graphql_select.Response.error list) result
-(** The data, if complete (no errors). *)
+(** [data r] is the data of the reply [r] when it has data and no errors,
+    and [Error errors] otherwise. A reply with neither data nor errors
+    gives [Error []]. *)
 
 val errors : Openapi_runner.error -> Graphql_select.Response.error list
-(** The GraphQL errors of a failed operation (a response without data):
-    none for other failures. *)
+(** [errors e] is the GraphQL errors of a failed operation, when the
+    failure is a response without data. They are read from the body that
+    the runner's error holds: an [Openapi_runner.Unexpected] error, or an
+    [Openapi_runner.Rate_limited] one around it. Other failures have
+    none. *)
+
+(** {1 Rate limits in a 200 response}
+
+    A runner asks the API's retry rules what to do with a response that
+    failed, and the rules decide from its status, headers and body that it
+    is a rate limit, an error worth retrying, or a failure. GraphQL APIs
+    report some rate limits in a response with status 200, which the
+    default rules do not see as one. {!classify} adds them to an API's
+    rules. *)
 
 val rate_limit_codes : string list
-(** The codes ({!Graphql_select.Response.code}) of rate limits:
-    [RATE_LIMITED] (GitHub's [type]), [RATELIMITED] (Linear's
-    [extensions.code]), [THROTTLED] (Shopify's). *)
+(** The codes by which GraphQL APIs report a rate limit, as
+    {!Graphql_select.Response.code} reads them: [RATE_LIMITED], in
+    GitHub's [type]; [RATELIMITED], in Linear's [extensions.code]; and
+    [THROTTLED], in Shopify's. *)
 
 val classify :
   ?codes:string list ->
@@ -67,35 +117,49 @@ val classify :
   headers:(string * string) list ->
   string ->
   Openapi_runner.Retry.verdict
-(** [classify base]: an API's classification ([Openapi_runner.Retry.rules]),
-    with GraphQL's rate limits in a 2xx response (an error whose code is
-    one of [codes], by default {!rate_limit_codes}, which [codes]
-    replaces: [rate_limit_codes @ [...]] extends it; or, as GitHub's, errors
-    with [x-ratelimit-remaining: 0]): a rate limit, with the delay of
-    [Retry-After] or until [x-ratelimit-reset]. Anything else is
-    [base]'s. It is openapi-runtime's
-    [Openapi_runner.Retry.graphql_rate_limits], which the rules of
-    openapi-gen's [github] profile use. *)
+(** [classify base] classifies failed responses as the classification
+    [base] does, except that a 2xx GraphQL response that reports a rate
+    limit is a rate limit. Such a response has an error whose code is one
+    of [codes], or it has errors and the header
+    [x-ratelimit-remaining: 0], as GitHub sends. The runner then waits as
+    [Retry-After] says, or else until just after the time in
+    [x-ratelimit-reset].
 
-(** {1 Selections}
+    [codes] replaces {!rate_limit_codes}, the default:
+    [~codes:(rate_limit_codes @ [ "SLOW_DOWN" ])] adds a code. An API's
+    retry rules use it in their [classify] field:
+    [{ rules with classify = classify rules.classify }].
+
+    It is [Openapi_runner.Retry.graphql_rate_limits]. The [Api] modules
+    that openapi-gen generates with its [github] profile use it
+    already. *)
+
+(** {1 Typed queries}
 
     {!Graphql_select}'s queries and mutations as operations. *)
 
 type failure = [ Graphql_select.Error.t | `Failed of Openapi_runner.error ]
-(** A selection's failure ({!Graphql_select.Error.t}: a response without
-    data is [`Rejected]), or the request's: no response, an error status
-    (GitHub's timeouts are a 502 or a 504), a rate limit. *)
+(** Why a typed query fails: a failure of {!Graphql_select.Error.t},
+    where a response with GraphQL errors and no data is [`Rejected], or
+    [`Failed] when the request fails otherwise. That is the case when no
+    response comes, when the request hits a rate limit, and when the status
+    is an error and the body has no GraphQL errors. *)
 
 val failure : Openapi_runner.error -> failure
-(** A failed request: [`Rejected] if it is a response without data whose
-    body has GraphQL errors ([Openapi_runner.Unexpected]), else
-    [`Failed], a rate limit included. *)
+(** [failure e] is the failure for the runner's error [e]: [`Rejected]
+    when [e] is an [Openapi_runner.Unexpected] error whose body has
+    GraphQL errors, whatever its status, and [`Failed e] otherwise, rate
+    limits included. *)
 
 val failure_errors : failure -> Graphql_select.Response.error list
-(** The GraphQL errors of a failure, if any. *)
+(** [failure_errors f] is the GraphQL errors of the failure [f], if any:
+    those that {!Graphql_select.Error.errors} gives, or for [`Failed e],
+    those that [errors e] gives. *)
 
 val pp_failure : Format.formatter -> failure -> unit
+(** Prints a failure. *)
 
+(** The operations of queries. *)
 module Query : sig
   val op :
     ?base_url:string ->
@@ -104,12 +168,18 @@ module Query : sig
     ?operation_name:string ->
     'a Graphql_select.Query.t ->
     ('a, Graphql_select.Error.t) result Openapi_runtime.op
-  (** The operation (as {!val-op}), idempotent: retried after a 502 or 504,
-      as GitHub's rules say. [compact]: the document on one line
-      ({!Graphql_select.Query.request}). Runners fail with responses without data:
-      {!result} makes that a [`Rejected]. *)
+  (** [op q] is the operation for the query [q]. It sends the document and
+      the variables that {!Graphql_select.Query.request} prints, and
+      decodes the response as {!Graphql_select.Query.decode} does.
+      [compact] prints the document on one line. The other arguments are
+      those of {!val-op}.
+
+      The operation is idempotent, so the runners send it again after a
+      502 or a 504. A runner reports a response without data as its own
+      failure: {!result} turns it into [`Rejected]. *)
 end
 
+(** The operations of mutations. *)
 module Mutation : sig
   val op :
     ?base_url:string ->
@@ -118,18 +188,28 @@ module Mutation : sig
     ?operation_name:string ->
     'a Graphql_select.Mutation.t ->
     ('a, Graphql_select.Error.t) result Openapi_runtime.op
-  (** As {!Query.op}, not idempotent. *)
+  (** [op m] is the operation for the mutation [m], as {!Query.op}, but not
+      idempotent: the runners do not send it again after a failure that it
+      may have survived, such as a timeout. They do after a rate limit,
+      since the server did not run the mutation. *)
 end
 
 val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result -> ('a, failure) result
-(** A runner's result for {!Query.op} or {!Mutation.op}, its failure
-    {!val-failure}. *)
+(** [result r] turns a runner's result for {!Query.op} or {!Mutation.op}
+    into one result. The runner's error becomes a {!type-failure}, as
+    {!val-failure} says. *)
 
-(** {1 Runners} *)
+(** {1 Running} *)
 
+(** [Make (Runner)] runs GraphQL operations with [Runner], a runner seen
+    as [Openapi_runner.RUNNER]: for example, [Github.Runner] when [Github]
+    is [Openapi_lwt.Make (Github_v4)]. The same code then works with every
+    runner, and [Runner.Io.t] is the runner's type of results: a promise
+    with Lwt, the value itself with Eio. *)
 module Make (Runner : Openapi_runner.RUNNER) : sig
   val run : Runner.client -> ('a, Graphql_select.Error.t) result Openapi_runtime.op -> ('a, failure) result Runner.Io.t
-  (** [run client (Query.op q)]: the result. *)
+  (** [run client op] runs [op], made by {!Query.op} or {!Mutation.op},
+      with the client [client], and gives its value or its failure. *)
 
   val fold_connection :
     Runner.client ->
@@ -144,12 +224,22 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ('acc -> 'item list -> 'acc Runner.Io.t) ->
     'acc ->
     ('acc, [ `Request of Openapi_runner.error | `Graphql of Graphql_select.Response.error list ]) result Runner.Io.t
-  (** [fold_connection client ~query data ~connection f acc]: runs the
-      query (a document written by hand, its connections decoded with
-      {!Graphql_select.Connection.jsont}), then again with variable
-      [cursor] (default [after]) set to the page's [endCursor] while
-      [hasNextPage] (and the cursor changes), folding [f] over the nodes
-      of each page ([connection] finds them in the data). A page with
-      errors stops it ([`Graphql]), as a failed request does
-      ([`Request]). *)
+  (** [fold_connection client ~query data ~connection f acc] requests the
+      pages of a connection one after the other, and folds [f] over the
+      nodes of each page, starting from [acc]. [query] is a document
+      written by hand, whose response's data decodes with [data].
+      [connection] finds in the data the page's nodes and its [pageInfo],
+      which {!Graphql_select.Connection.jsont} decodes.
+
+      The document takes the cursor as a variable, named [after] by
+      default, or [cursor]. The first request sends the cursor of
+      [variables], if it has one. Each next request sets the cursor to the
+      previous page's [endCursor], as long as [hasNextPage] is true and the
+      cursor changes.
+
+      A page with errors stops the fold with [`Graphql], even if it has
+      data. A failed request stops it with [`Request], and so does a
+      response with errors and no data. A response with neither data nor
+      errors ends the fold. The other optional arguments are those of
+      {!val-op}. *)
 end
