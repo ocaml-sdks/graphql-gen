@@ -1,7 +1,8 @@
 (* The GraphQL checks, once for every runner: a fake server (server.py)
    answering data, errors, a partial result, rate limits in a 200, a 502
    and a 2-page connection. [run client ~id]: one line per case, its
-   outcome first ("ok" or "error"). *)
+   outcome first ("ok" or "error"). Then, with GitHub's pacing ([Paced]),
+   queries in a row are not spaced, mutations are. *)
 module R = Openapi_runner
 module G = Graphql_select_openapi
 module Response = Graphql_select.Response
@@ -70,5 +71,30 @@ module Make (Runner : R.RUNNER) = struct
       | Ok l -> "ok, " ^ String.concat ", " l
       | Error (`Request e) -> error e
       | Error (`Graphql l) -> Printf.sprintf "error: %d GraphQL error(s)" (List.length l));
+    Runner.Io.return (Buffer.contents b)
+end
+
+(* GitHub's pacing (openapi-gen's github profile): 4 requests at once, one
+   mutation at a time, a second apart. *)
+let github_pacing = R.Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()
+
+module Paced (Runner : R.RUNNER) = struct
+  let ( let* ) = Runner.Io.bind
+
+  (* [run client ~now ~id], [client] paced as GitHub's. *)
+  let run client ~now ~id =
+    let b = Buffer.create 128 in
+    let line name outcome = Printf.bprintf b "%-34s %s\n" name outcome in
+    let two name query =
+      let t0 = now () in
+      let send i = Runner.run client (G.op ~path:(Printf.sprintf "/graphql/data/%s%d-%s" name i id) ~query (viewer user_jsont)) in
+      let* _ = send 1 in
+      let* _ = send 2 in
+      Runner.Io.return (now () -. t0)
+    in
+    let* d = two "q" query in
+    line "2 queries, GitHub's pacing" (if d < 0.5 then "ok, not spaced" else Printf.sprintf "error: %.2fs" d);
+    let* d = two "m" "mutation { viewer { login } }" in
+    line "2 mutations, GitHub's pacing" (if d >= 0.95 then "ok, a second apart" else Printf.sprintf "error: %.2fs" d);
     Runner.Io.return (Buffer.contents b)
 end

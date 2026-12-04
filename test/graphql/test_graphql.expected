@@ -1,7 +1,8 @@
 request:
-  POST https://api.github.com/graphql idempotent=true
+  POST https://api.github.com/graphql idempotent=true mutation=false
   {"query":"query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { name stargazerCount } }","variables":{"owner":"ocaml","name":"dune"}}
-  mutation: idempotent=false
+  mutation: idempotent=false mutation=true
+  query with ~mutation:true: idempotent=false mutation=true
 replies:
   data: data dune (1700), 0 error(s)
   partial: data null repository, 1 error(s); Could not resolve to a Repository with the name 'ocaml/nope'. (NOT_FOUND) at repository

@@ -25,9 +25,13 @@ let () =
     G.op ~query ~variables:[ ("owner", Jsont.Json.string "ocaml"); ("name", G.var Jsont.string "dune") ] data_jsont
   in
   let r = R.to_http ~base_url:"https://api.github.com" ~auth:(R.Token "t") op in
-  Printf.printf "  %s %s idempotent=%b\n  %s\n" r.meth r.url (op.idempotent = Some true) (Option.get r.body);
+  Printf.printf "  %s %s idempotent=%b mutation=%b\n  %s\n" r.meth r.url (op.idempotent = Some true) (op.mutation = Some true)
+    (Option.get r.body);
   let m = G.op ~query:"  # a comment\n mutation { addStar(input: {starrableId: \"x\"}) { clientMutationId } }" Jsont.json in
-  Printf.printf "  mutation: idempotent=%b\n" (m.idempotent = Some true)
+  Printf.printf "  mutation: idempotent=%b mutation=%b\n" (m.idempotent = Some true) (m.mutation = Some true);
+  let forced = G.op ~mutation:true ~query Jsont.json in
+  Printf.printf "  query with ~mutation:true: idempotent=%b mutation=%b\n" (forced.idempotent = Some true)
+    (forced.mutation = Some true)
 
 let show name body =
   let op = G.op ~query data_jsont in

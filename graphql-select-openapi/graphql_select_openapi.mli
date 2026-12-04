@@ -42,6 +42,7 @@ val op :
   ?operation_name:string ->
   ?variables:(string * Jsont.json) list ->
   ?idempotent:bool ->
+  ?mutation:bool ->
   query:string ->
   'a Jsont.t ->
   'a Graphql_select.Response.reply Openapi_runtime.op
@@ -63,8 +64,13 @@ val op :
       [https://HOST/api].
     - [idempotent] says whether the runners may send the request again
       after a failure that it may have survived, such as a timeout. By
-      default, the request is idempotent unless the document has a
-      mutation, as {!Graphql_select.Request.is_mutation} tells.
+      default, the request is idempotent unless it is a mutation.
+    - [mutation] says whether the request changes something, for pacing:
+      the runners of an API that paces requests, such as GitHub's, space
+      mutations, but let a query through as any read. By default, the
+      request is a mutation if the document has one, as
+      {!Graphql_select.Request.is_mutation} tells. It is sent with
+      [POST] either way.
 
     A GraphQL server answers with data, errors or both, and with status
     200 even when there are errors. When the response has data, the
@@ -177,7 +183,9 @@ module Query : sig
       those of {!val-op}.
 
       The operation is idempotent, so the runners send it again after a
-      502 or a 504. A runner reports a response without data as its own
+      502 or a 504. It is not a mutation, so the runners pace it as a
+      read: with GitHub's pacing, up to four at once, without the second
+      between mutations. A runner reports a response without data as its own
       failure: {!result} turns it into [`Rejected]. *)
 end
 
@@ -193,7 +201,8 @@ module Mutation : sig
   (** [op m] is the operation for the mutation [m], as {!Query.op}, but not
       idempotent: the runners do not send it again after a failure that it
       may have survived, such as a timeout. They do after a rate limit,
-      since the server did not run the mutation. *)
+      since the server did not run the mutation. It is paced as a
+      mutation: with GitHub's pacing, one at a time and a second apart. *)
 end
 
 val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result -> ('a, failure) result
