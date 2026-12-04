@@ -1,6 +1,6 @@
 (lang dune 3.18)
 (using mdx 0.4)
-(name graphql-gen)
+(name graphql-select)
 (generate_opam_files true)
 (license ISC)
 (authors "Jérôme Vouillon")
@@ -21,4 +21,4 @@
  (synopsis "GraphQL requests and graphql-select's queries as openapi-runtime operations")
  (description "GraphQL over HTTP (GitHub's API v4, or another) as openapi-runtime operations, so that every runner of openapi-gen (openapi-lwt, openapi-eio, openapi-async; fetch), retry rule and pacing applies: documents written by hand or graphql-select's typed queries, errors without data, GitHub's rate limits in a 200, connections followed.")
  (tags (graphql openapi http github))
- (depends (ocaml (>= 4.14)) dune (graphql-select (= :version)) openapi-runtime (jsont (>= 0.4.0)) (bytesrw (and (>= 0.1.0) :with-test)) (ptime (and (>= 1.2.0) :with-test))))
+ (depends (ocaml (>= 4.14)) dune (graphql-select (= :version)) (openapi-runtime (>= 0.1.0)) (jsont (>= 0.4.0)) (bytesrw (and (>= 0.1.0) :with-test)) (ptime (and (>= 1.2.0) :with-test))))
