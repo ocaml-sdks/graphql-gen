@@ -1,0 +1,5 @@
+jsont styles its messages: true
+a scalar                 plain: cannot decode at where: String "a" does not parse to OCaml int value (at .x)
+an argument              plain: argument at: negative (at .x)
+an input field           plain: input field at: negative (at .x)
+a variable               plain: Graphql_select_openapi.var: negative (at .x)

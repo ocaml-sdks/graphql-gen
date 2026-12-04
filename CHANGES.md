@@ -8,7 +8,9 @@ First release. These packages were part of
   fields of equal arguments merged and the others aliased. Type
   conditions, connections, and errors routed to the field they concern.
   Codecs of GraphQL's scalars: `Int` and `BigInt` as `int64`, `DateTime`
-  and `Date` as Ptime values. It depends only on jsont and ptime.
+  and `Date` as Ptime values. It depends only on jsont and ptime. Its
+  error messages are plain text, without the ANSI escapes that jsont adds
+  in a terminal.
 - `graphql-select-openapi`: GraphQL requests as operations of
   `openapi-runtime`, for every runner of openapi-gen. `classify` lets an
   API's retry rules recognise rate limits reported in a 200 response, as
