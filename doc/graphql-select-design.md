@@ -248,7 +248,7 @@ GitHub's schema is large, and the generated library will be too. With one compil
 
 ### Where it lives
 
-The selection runtime is the `graphql-select` package. It is in the openapi-gen repository but independent of OpenAPI; its transport is the `graphql-select-openapi` package. The generator will be a second generator there, sharing with openapi-gen the conversion of descriptions to odoc, `Markdown_odoc`, the naming rules and jsont. The generated GitHub bindings will live in their own repository, as the Cloudflare bindings do.
+The selection runtime is the `graphql-select` package, in the graphql-gen repository; its transport is the `graphql-select-openapi` package. Both were part of openapi-gen until its first release. The generator will join them in graphql-gen. It can share openapi-gen's conversion of descriptions to odoc (`Openapi_gen.Markdown_odoc`), its naming rules, and jsont. The generated GitHub bindings will live in their own repository, as the Cloudflare bindings do.
 
 ### Conventions
 
@@ -304,7 +304,7 @@ What this asks of the design:
 
 - **Effects baseline.** The proposal is OCaml 5 for the executor, on every runner, js\_of\_ocaml and wasm\_of\_ocaml included. `Client.run` would serve OCaml 4, and a monadic `Batch.t` would be added only on demand. To be confirmed.
 - **Splitter defaults.** GitHub documents no limit on the number of IDs in `nodes(ids:)`; chunking at 50 to 100 is client folklore for avoiding 502 timeouts. The default chunk size and the default complexity ceiling are to be measured against the live API in milestone 4.
-- **Package names.** The opam name `github` is taken. The runtime and the generator join openapi-gen's packages; the generated bindings need a name.
+- **Package names.** The opam name `github` is taken. The runtime and the generator are graphql-gen's packages; the generated bindings need a name.
 
 ## Milestones
 

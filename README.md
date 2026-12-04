@@ -1,0 +1,152 @@
+# graphql-gen
+
+Typed GraphQL queries in OCaml, sent with Lwt, Eio or Async, natively or
+in JavaScript.
+
+- **`graphql-select`** builds GraphQL queries from typed **selections**,
+  prints them as one document, and decodes the response. It depends only
+  on jsont and ptime.
+- **`graphql-select-openapi`** sends GraphQL requests as operations of
+  [openapi-gen](https://github.com/ocaml-sdks/openapi-gen)'s runtime, so
+  that its runners, retries and pacing apply to them.
+
+**Not done yet: the generator.** A typed query needs a module for each
+GraphQL type of the API, which a generator will write from the API's
+schema. Until then, such modules are written by hand.
+`test/graphql-selection/github` has a few of GitHub's, written the way
+the generator will write them.
+
+## Installing
+
+The packages are not released yet. Pin them from this repository and
+from openapi-gen:
+
+<!-- $MDX skip -->
+```sh
+opam pin add -n git+https://github.com/ocaml-sdks/openapi-gen.git
+opam pin add -n git+https://github.com/ocaml-sdks/graphql-gen.git
+opam install graphql-select-openapi openapi-lwt-curl
+```
+
+## Sending a GraphQL request
+
+GraphQL APIs, such as GitHub's API v4, are not described by OpenAPI.
+`Graphql_select_openapi.op` makes a GraphQL request an operation that
+openapi-gen's runners send. It takes a GraphQL document and a jsont
+codec for its `data`:
+
+```ocaml
+module Github_v4 = struct
+  include Openapi_runner.Env_api (struct
+    let name = "GITHUB"
+    let base_url = Some "https://api.github.com"
+    let credentials = [ ("GITHUB_TOKEN", fun t -> Openapi_runner.Token t) ]
+    let headers = []
+  end)
+
+  let retry_rules =
+    let rules = Openapi_runner.Retry.github_rules in
+    { rules with classify = Graphql_select_openapi.classify rules.classify }
+end
+
+module Github = Openapi_lwt.Make (Github_v4)
+
+let viewer =
+  Jsont.Object.map Fun.id
+  |> Jsont.Object.mem "viewer"
+       (Jsont.Object.map Fun.id |> Jsont.Object.mem "login" Jsont.string ~enc:Fun.id |> Jsont.Object.finish)
+       ~enc:Fun.id
+  |> Jsont.Object.finish
+
+let viewer_login client =
+  Lwt.map Graphql_select_openapi.data
+    (Github.Client.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
+```
+
+`Github_v4` describes the API for the runner: GitHub's base URL, a token
+from `GITHUB_TOKEN`, and GitHub's retry rules.
+`Graphql_select_openapi.classify` adds the rate limits that GraphQL
+servers report in a 200 response. `Github` is the runner, here with Lwt;
+`openapi-lwt-curl` sends its requests with libcurl.
+
+A GraphQL server answers with `data` and `errors`, with status 200 even
+when there are errors. `op` returns both, a partial result when there
+are both. A response without data fails, and
+`Graphql_select_openapi.errors` gives its errors.
+`Graphql_select_openapi.Make (Runner)` follows a connection's pages,
+with `fold_connection`.
+
+## Typed queries
+
+`Graphql_select` types GraphQL queries. A selection picks fields of one
+GraphQL type, and `let+` and `and+` combine selections. With a module
+for each GraphQL type and a value for each field, a query is valid by
+construction:
+
+```ocaml
+open Github_graphql
+open Selection
+
+let issue =
+  let+ number = Issue.number and+ title = Issue.title in
+  (number, title)
+
+let two_repositories =
+  let+ dune = Query.repository ~owner:"ocaml" ~name:"dune" (Repository.issues ~first:10 (Connection.nodes issue))
+  and+ opam = Query.repository ~owner:"ocaml" ~name:"opam" Repository.stargazer_count in
+  (dune, opam)
+
+module Graphql = Graphql_select_openapi.Make (Github.Runner)
+
+let fetch client = Graphql.run client (Graphql_select_openapi.Query.op two_repositories)
+```
+
+This sends one document, which asks for both repositories, and decodes
+the response into a pair. `Github_graphql` is the hand-written module of
+`test/graphql-selection/github`.
+
+## Documentation
+
+- [The design of graphql-select](doc/graphql-select-design.md):
+  selections, printing, decoding and errors, and the generator to come.
+- [The API documentation](https://ocaml-sdks.github.io/graphql-gen/).
+- [Running operations](https://github.com/ocaml-sdks/openapi-gen/blob/main/doc/runners.md),
+  in openapi-gen: clients, retries, pacing and logs.
+
+## Packages
+
+| Package | Contents |
+|---|---|
+| `graphql-select` | `Graphql_select`: selections, documents, responses and errors, and codecs of GraphQL's scalars |
+| `graphql-select-openapi` | `Graphql_select_openapi`: GraphQL requests as operations of `openapi-runtime`, for every runner of openapi-gen |
+
+Both work with OCaml 4.14 or later. openapi-gen's Eio and Async runners
+need OCaml 5.1 or later.
+
+## Development
+
+To work on this repository and openapi-gen together, put a checkout of
+openapi-gen in this directory, for example as a symbolic link. Git
+ignores it, and dune builds it with the rest:
+
+<!-- $MDX skip -->
+```sh
+git clone https://github.com/ocaml-sdks/openapi-gen.git ../openapi-gen
+ln -s ../openapi-gen openapi-gen
+```
+
+CI pins openapi-gen to a commit, in `.github/workflows/ci.yml`. Bump it
+together with the code that needs it.
+
+The repository's directories:
+
+- `graphql-select/` and `graphql-select-openapi/`: the two packages;
+- `test/`: their tests, and the hand-written GitHub types of
+  `test/graphql-selection/github`;
+- `checks/graphql/`: GraphQL with every runner of openapi-gen, against a
+  fake server (`run.sh`); CI runs it;
+- `doc/`: the design note.
+
+## Licence
+
+ISC.
