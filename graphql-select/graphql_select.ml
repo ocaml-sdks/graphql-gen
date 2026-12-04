@@ -167,18 +167,6 @@ module Selection = struct
   let children = function Key (_, c) -> c | Frag _ -> assert false
   let fragment = function Frag c -> c | Key _ -> assert false
 
-  let required s =
-    {
-      s with
-      dec =
-        (fun env rp obj rs off ->
-          match s.dec env rp obj rs off with
-          | Some v -> v
-          | None ->
-              let rp = match s.nodes with [ Fld _ ] -> G.Field (key rs.(off)) :: rp | _ -> rp in
-              raise (Fail (`Null (List.rev rp))));
-    }
-
   let catch s = { s with dec = (fun env rp obj rs off -> try Ok (s.dec env rp obj rs off) with Fail e -> Error e) }
   let fail rp message = raise (Fail (`Decode (List.rev rp, message)))
 
@@ -188,6 +176,22 @@ module Selection = struct
   let read_typename rp obj k =
     let rp = G.Field k :: rp in
     match member rp obj k with String (s, _) -> s | _ -> fail rp "__typename: not a string"
+
+  let required s =
+    {
+      s with
+      dec =
+        (fun env rp obj rs off ->
+          match s.dec env rp obj rs off with
+          | Some v -> v
+          | None -> (
+              match s.nodes with
+              | [ Fld _ ] -> raise (Fail (`Null (List.rev (G.Field (key rs.(off)) :: rp))))
+              | [ Typename; Cond (tname, _) ] ->
+                  (* A type condition that does not hold: nothing is null. *)
+                  fail rp (Printf.sprintf "%s is not a %s" (read_typename rp obj (key rs.(off))) tname)
+              | _ -> raise (Fail (`Null (List.rev rp)))));
+    }
 
   let typename = { nodes = [ Typename ]; len = 1; dec = (fun _ rp obj rs off -> read_typename rp obj (key rs.(off))) }
 end
@@ -707,8 +711,14 @@ module Request = struct
       @ (match r.variables with [] -> [] | l -> [ mem "variables" (Jsont.Json.object' (List.map (fun (n, v) -> mem n v) l)) ])
       @ match r.operation_name with Some o -> [ mem "operationName" (Jsont.Json.string o) ] | None -> [])
 
+  (* Whether an operation of the document is a mutation. Its top-level
+     definitions are read in turn: fragment definitions are skipped, with
+     their selections (braces counted outside strings and comments), and
+     the first word of each operation is its kind. A document that cannot
+     be read this way is taken for a mutation, which is never resent. *)
   let is_mutation query =
     let n = String.length query in
+    let name_char c = match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false in
     let rec skip i =
       if i >= n then i
       else
@@ -717,8 +727,49 @@ module Request = struct
         | '#' -> ( match String.index_from_opt query i '\n' with Some j -> skip (j + 1) | None -> n)
         | _ -> i
     in
-    let i = skip 0 in
-    i + 8 <= n && String.sub query i 8 = "mutation"
+    let word i =
+      let j = ref i in
+      while !j < n && name_char query.[!j] do incr j done;
+      (String.sub query i (!j - i), !j)
+    in
+    (* The index after the selection set that starts at or after [i]. *)
+    let after_block i =
+      let rec go i depth =
+        if i >= n then None
+        else
+          match query.[i] with
+          | '{' -> go (i + 1) (depth + 1)
+          | '}' -> if depth = 1 then Some (i + 1) else go (i + 1) (depth - 1)
+          | '#' -> ( match String.index_from_opt query i '\n' with Some j -> go (j + 1) depth | None -> None)
+          | '"' when i + 2 < n && query.[i + 1] = '"' && query.[i + 2] = '"' ->
+              let rec block j =
+                if j + 2 >= n then None
+                else if query.[j] = '\\' then block (j + 2)
+                else if query.[j] = '"' && query.[j + 1] = '"' && query.[j + 2] = '"' then go (j + 3) depth
+                else block (j + 1)
+              in
+              block (i + 3)
+          | '"' ->
+              let rec str j =
+                if j >= n then None
+                else match query.[j] with '\\' -> str (j + 2) | '"' -> go (j + 1) depth | _ -> str (j + 1)
+              in
+              str (i + 1)
+          | _ -> go (i + 1) depth
+      in
+      go i 0
+    in
+    let rec definitions i =
+      let i = skip i in
+      if i >= n then false
+      else if query.[i] = '{' then next i
+      else
+        match word i with
+        | "mutation", _ -> true
+        | ("query" | "subscription" | "fragment"), _ -> next i
+        | _ -> true
+    and next i = match after_block i with Some j -> definitions j | None -> true in
+    definitions 0
 end
 
 type plan = { request : Request.t; res : res array }

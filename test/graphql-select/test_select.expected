@@ -60,3 +60,31 @@ codes:
   {"message":"m","type":"NOT_FOUND","extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}: GRAPHQL_VALIDATION_FAILED (m (GRAPHQL_VALIDATION_FAILED))
   {"message":"m","extensions":{"code":42,"cost":1}}: - (m)
   {"message":"m"}: - (m)
+required type condition:
+query($owner: String!, $name: String!, $first: Int) {
+  repository(owner: $owner, name: $name) {
+    issues(first: $first) {
+      nodes {
+        item {
+          __typename
+          ... on PullRequest {
+            state
+          }
+        }
+      }
+    }
+  }
+}
+  ok: 1 item(s)
+  error: cannot decode at repository.issues.nodes.0.item: Issue is not a PullRequest
+is_mutation:
+  "{ viewer { login } }"                                       false
+  "query Q { viewer { login } }"                               false
+  "  # a comment\n mutation M { addStar { x } }"               true
+  "fragment F on User { login } mutation M($i: AddStarInput!) { addStar(input: $i) { ...F } }" true
+  "fragment F on User { name(arg: \"}\") } query Q { viewer { ...F } }" false
+  "fragment F on User { bio(arg: \"\"\"a } b\"\"\") } mutation { x }" true
+  "query A { a } mutation B { b }"                             true
+  "subscription S { s }"                                       false
+  "mutationX { a }"                                            true
+  "query Q { unbalanced"                                       true
