@@ -21,4 +21,4 @@ let of_string : string -> t = function
   | "MERGED" -> `MERGED
   | s -> `Unknown s
 
-let jsont : t Jsont.t = Jsont.map ~kind:"PullRequestState" ~dec:of_string ~enc:to_string Jsont.string
+let jsont : t Jsont.t = Jsont.rec' (lazy (Jsont.map ~kind:"PullRequestState" ~dec:of_string ~enc:to_string Jsont.string))

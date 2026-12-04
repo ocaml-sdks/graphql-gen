@@ -23,4 +23,4 @@ let of_string : string -> t = function
   | "OLD" -> `OLD
   | s -> `Unknown s
 
-let jsont : t Jsont.t = Jsont.map ~kind:"Kind" ~dec:of_string ~enc:to_string Jsont.string
+let jsont : t Jsont.t = Jsont.rec' (lazy (Jsont.map ~kind:"Kind" ~dec:of_string ~enc:to_string Jsont.string))

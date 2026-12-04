@@ -6,4 +6,4 @@ type t = Types.uri = Uri of string [@@unboxed]
 
 let of_string s = Uri s
 let to_string (Uri s) = s
-let jsont : t Jsont.t = Jsont.map ~kind:"URI" ~dec:of_string ~enc:to_string Jsont.string
+let jsont : t Jsont.t = Jsont.rec' (lazy (Jsont.map ~kind:"URI" ~dec:of_string ~enc:to_string Jsont.string))

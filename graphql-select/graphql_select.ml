@@ -112,6 +112,9 @@ exception Fail of Error.t
 
 (* The AST. *)
 
+(* A field's argument as the program gives it ([None] leaves it out), and
+   as the query writes it. *)
+type field_arg = { name : string; typ : string; value : Jsont.json option }
 type arg = { a_name : string; a_type : string; a_value : Jsont.json }
 
 type node =
@@ -119,7 +122,12 @@ type node =
   | Typename
   | Cond of string * node list  (** [... on T { ... }] *)
 
-and fld = { name : string; args : arg list; typ : string; sub : node list option }
+(* The arguments and the type name of a field are put in their query form
+   when the query is built ([resolve]), not when the field is: a field
+   without arguments is then made of allocations only, which js_of_ocaml's
+   and wasm_of_ocaml's dead code elimination drops when the program does
+   not use it. *)
+and fld = { name : string; args : field_arg list; tname : string; wrap : string -> string; sub : node list option }
 
 (* Resolutions: the response key of each field, aligned with the nodes
    (the sub-selection's, for a field; the fragment's, for a type
@@ -247,7 +255,7 @@ module Field = struct
           | _ -> Selection.fail rp "not a list");
     }
 
-  type arg = { name : string; typ : string; value : Jsont.json option }
+  type arg = field_arg = { name : string; typ : string; value : Jsont.json option }
 
   let opt name typ codec v =
     let value =
@@ -266,7 +274,7 @@ module Field = struct
     List.filter_map (fun (a : arg) -> Option.map (fun a_value -> { a_name = a.name; a_type = a.typ; a_value }) a.value) l
 
   let field ?(args = []) name tname ty sub dec : (_, _) Selection.t =
-    let f = { name; args = present args; typ = ty.wrap tname; sub } in
+    let f : fld = { name; args; tname; wrap = ty.wrap; sub } in
     {
       nodes = [ Fld f ];
       len = 1;
@@ -509,12 +517,13 @@ let rec resolve ~merge nodes =
      get their own response key rather than the sub-selections of the
      others. *)
   let group conds (f : fld) =
+    let args = Field.present f.args and typ = f.wrap f.tname in
     let leaf = f.sub = None in
     match
       if merge then
         List.find_opt
           (fun g ->
-            g.gname = f.name && g.gtyp = f.typ && g.leaf = leaf && same_args g.gargs f.args && (leaf || g.conds = conds))
+            g.gname = f.name && g.gtyp = typ && g.leaf = leaf && same_args g.gargs args && (leaf || g.conds = conds))
           !groups
       else None
     with
@@ -525,8 +534,8 @@ let rec resolve ~merge nodes =
           {
             gid = !n;
             gname = f.name;
-            gargs = f.args;
-            gtyp = f.typ;
+            gargs = args;
+            gtyp = typ;
             leaf;
             conds;
             key = f.name;

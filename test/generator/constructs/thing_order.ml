@@ -12,4 +12,4 @@ let of_string : string -> t = function
   | "date_DESC" -> `Date_DESC
   | s -> `Unknown s
 
-let jsont : t Jsont.t = Jsont.map ~kind:"ThingOrder" ~dec:of_string ~enc:to_string Jsont.string
+let jsont : t Jsont.t = Jsont.rec' (lazy (Jsont.map ~kind:"ThingOrder" ~dec:of_string ~enc:to_string Jsont.string))

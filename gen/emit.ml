@@ -349,6 +349,14 @@ let root_module ctx (t : full_type) ~m ~phantom:ph ~what =
   List.iter (emit_field ctx b ~self:ph ~used) t.fields;
   Buffer.contents b
 
+(* An enum's or custom scalar's codec, built on first use: [Jsont.rec']
+   of a [lazy] is an allocation, which js_of_ocaml's and wasm_of_ocaml's
+   dead code elimination drops when the program does not use the codec,
+   whereas it keeps a call to [Jsont.map], which it cannot prove free of
+   effects, with the type's tables. *)
+let lazy_codec name =
+  Printf.sprintf "Jsont.rec' (lazy (Jsont.map ~kind:%S ~dec:of_string ~enc:to_string Jsont.string))" name
+
 let enum_module ctx (t : full_type) =
   let b = Buffer.create 1024 in
   let ts = tags t.enum_values in
@@ -359,7 +367,7 @@ let enum_module ctx (t : full_type) =
     (String.concat "" (List.map (fun ((v : enum_value), tag) -> Printf.sprintf "  | `%s -> %S\n" tag v.name) ts));
   Printf.bprintf b "let of_string : string -> t = function\n%s  | s -> `Unknown s\n\n"
     (String.concat "" (List.map (fun ((v : enum_value), tag) -> Printf.sprintf "  | %S -> `%s\n" v.name tag) ts));
-  Printf.bprintf b "let jsont : t Jsont.t = Jsont.map ~kind:%S ~dec:of_string ~enc:to_string Jsont.string\n" t.name;
+  Printf.bprintf b "let jsont : t Jsont.t = %s\n" (lazy_codec t.name);
   Buffer.contents b
 
 let scalar_module ctx (t : full_type) =
@@ -368,7 +376,7 @@ let scalar_module ctx (t : full_type) =
   let m = module_name ctx t.name in
   Printf.bprintf b "type t = %s = %s of string [@@unboxed]\n\n" (phantom ctx t.name) m;
   Printf.bprintf b "let of_string s = %s s\nlet to_string (%s s) = s\n" m m;
-  Printf.bprintf b "let jsont : t Jsont.t = Jsont.map ~kind:%S ~dec:of_string ~enc:to_string Jsont.string\n" t.name;
+  Printf.bprintf b "let jsont : t Jsont.t = %s\n" (lazy_codec t.name);
   Buffer.contents b
 
 let input_module ctx (t : full_type) =

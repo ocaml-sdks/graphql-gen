@@ -18,4 +18,4 @@ let of_string : string -> t = function
   | "CLOSED" -> `CLOSED
   | s -> `Unknown s
 
-let jsont : t Jsont.t = Jsont.map ~kind:"IssueState" ~dec:of_string ~enc:to_string Jsont.string
+let jsont : t Jsont.t = Jsont.rec' (lazy (Jsont.map ~kind:"IssueState" ~dec:of_string ~enc:to_string Jsont.string))
