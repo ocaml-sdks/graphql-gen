@@ -20,7 +20,10 @@ let reply_jsont data =
       | r -> r)
     ~enc:Fun.id (Response.reply_jsont data)
 
-let var codec v = match Jsont.Json.encode codec v with Ok j -> j | Error e -> invalid_arg ("Graphql_select_openapi.var: " ^ e)
+let var codec v =
+  match Jsont.Json.encode' codec v with
+  | Ok j -> j
+  | Error e -> invalid_arg ("Graphql_select_openapi.var: " ^ Openapi_runtime.json_error e)
 
 let op ?base_url ?(path = "/graphql") ?operation_name ?(variables = []) ?idempotent ?mutation ~query data =
   (* A mutation is not sent again after a failure that may have been
