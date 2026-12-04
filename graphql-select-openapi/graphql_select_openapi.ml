@@ -16,6 +16,7 @@ let reply_jsont data =
     ~dec:(fun (r : _ Response.reply) ->
       match r with
       | { data = None; errors = _ :: _ as errors } -> Jsont.Error.msg Jsont.Meta.none ("GraphQL errors: " ^ summary errors)
+      | { data = None; errors = [] } -> Jsont.Error.msg Jsont.Meta.none "GraphQL response without data or errors"
       | r -> r)
     ~enc:Fun.id (Response.reply_jsont data)
 
@@ -45,8 +46,12 @@ let classify = R.Retry.graphql_rate_limits
 
 type failure = [ S.Error.t | `Failed of R.error ]
 
+(* A server error, such as GitHub's 502 after a 10 s timeout, is a failed
+   request even when its body has GraphQL errors. *)
 let failure (e : R.error) : failure =
-  match e with Unexpected _ -> ( match errors e with [] -> `Failed e | l -> `Rejected l) | _ -> `Failed e
+  match e with
+  | Unexpected { status; _ } when status < 500 -> ( match errors e with [] -> `Failed e | l -> `Rejected l)
+  | _ -> `Failed e
 
 let failure_errors : failure -> _ = function `Failed e -> errors e | #S.Error.t as e -> S.Error.errors e
 

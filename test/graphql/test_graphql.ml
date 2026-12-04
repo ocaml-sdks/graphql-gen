@@ -156,3 +156,18 @@ let () =
   | Ok _ -> print_endline "  ok?"
   | Error (`Request e) -> Format.printf "  from a bad cursor: %a@." R.pp_error e
   | Error (`Graphql l) -> Printf.printf "  %d GraphQL error(s)\n" (List.length l)
+
+(* A typed query's failure: GraphQL errors in a server error's body do not
+   make it a rejection. *)
+let () =
+  print_endline "failure:";
+  let body = {|{"errors":[{"message":"timeout"}]}|} in
+  List.iter
+    (fun status ->
+      let e = Openapi_runner.Unexpected { status; reason = "r"; body } in
+      Format.printf "  HTTP %d with GraphQL errors: %s@." status
+        (match Graphql_select_openapi.failure e with
+        | `Rejected _ -> "rejected"
+        | `Failed _ -> "failed request"
+        | _ -> "other"))
+    [ 200; 400; 502 ]
