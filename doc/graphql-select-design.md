@@ -505,7 +505,9 @@ GraphQL, 60 seconds of CPU time a minute, and about 80 requests that
 create content a minute, 500 an hour. A secondary limit comes as a 200
 or a 403 whose message says so. GitHub asks clients to wait as long as
 `Retry-After` says, or else until `x-ratelimit-reset` when no points
-remain, or else at least a minute, then longer and longer.
+remain, or else at least a minute, then longer and longer. The runtime
+recognises both forms, the 200 by the message of one of its errors, and
+waits in that order.
 
 **Query limits** apply before a query runs. Every connection needs a
 `first` or `last` argument between 1 and 100, and one call cannot ask for
