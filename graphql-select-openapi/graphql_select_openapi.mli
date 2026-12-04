@@ -3,7 +3,7 @@
     documents written by hand ({!op}) or typed selections
     ({!Query.op}, {!Mutation.op}: {!Graphql_select}).
 
-    An operation is an {!Openapi_runtime.op}: every runner, retry rule and
+    An operation is an [Openapi_runtime.op]: every runner, retry rule and
     pacing applies. The server answers [{"data", "errors"}], with status
     200 even with errors:
 
@@ -67,13 +67,15 @@ val classify :
   headers:(string * string) list ->
   string ->
   Openapi_runner.Retry.verdict
-(** [classify base]: an API's classification ({!Openapi_runner.Retry.rules}),
+(** [classify base]: an API's classification ([Openapi_runner.Retry.rules]),
     with GraphQL's rate limits in a 2xx response (an error whose code is
     one of [codes], by default {!rate_limit_codes}, which [codes]
     replaces: [rate_limit_codes @ [...]] extends it; or, as GitHub's, errors
     with [x-ratelimit-remaining: 0]): a rate limit, with the delay of
     [Retry-After] or until [x-ratelimit-reset]. Anything else is
-    [base]'s. The [github] profile's [Api] uses it. *)
+    [base]'s. It is openapi-runtime's
+    [Openapi_runner.Retry.graphql_rate_limits], which the rules of
+    openapi-gen's [github] profile use. *)
 
 (** {1 Selections}
 
