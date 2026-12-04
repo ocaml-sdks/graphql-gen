@@ -1,0 +1,11 @@
+; Error messages without ANSI escapes, even where jsont styles its own:
+; run as in a terminal (TERM set, NO_COLOR empty), where it does.
+(test
+ (name test_plain)
+ (package graphql-select-openapi)
+ (libraries graphql-select graphql-select-openapi jsont jsont.bytesrw)
+ (action
+  (setenv
+   TERM
+   xterm
+   (setenv NO_COLOR "" (run %{test})))))
