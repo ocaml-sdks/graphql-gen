@@ -10,7 +10,7 @@ on:
 # one by one (that commit may still have packages of the same names as
 # these). Bump it together with the code that needs it.
 env:
-  OPENAPI_GEN: git+https://github.com/ocaml-sdks/openapi-gen.git#c6ab2cea9795227cee9c010989c88fa28d290a1d
+  OPENAPI_GEN: git+https://github.com/ocaml-sdks/openapi-gen.git#a8b2fe42ff018a6f5680ee78c1481700bfdd912b
   OPENAPI_GEN_PACKAGES: >-
     openapi-runtime openapi-lwt openapi-lwt-curl openapi-lwt-cohttp openapi-lwt-js
     openapi-eio openapi-async
