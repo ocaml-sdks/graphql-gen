@@ -1,7 +1,7 @@
 # graphql-gen
 
-Typed GraphQL queries in OCaml, sent with Lwt, Eio or Async, natively or
-in JavaScript.
+Typed GraphQL queries in OCaml, sent with Lwt, Eio or Async, natively,
+or with Lwt in JavaScript.
 
 - **`graphql-select`** builds GraphQL queries from typed **selections**,
   prints them as one document, and decodes the response. It depends only
@@ -71,7 +71,7 @@ servers report in a 200 response. `Github` is the runner, here with Lwt;
 
 A GraphQL server answers with `data` and `errors`, with status 200 even
 when there are errors. `op` returns both, a partial result when there
-are both. A response without data fails, and
+are both. A response with errors and no data fails, and
 `Graphql_select_openapi.errors` gives its errors.
 `Graphql_select_openapi.Make (Runner)` follows a connection's pages,
 with `fold_connection`.
