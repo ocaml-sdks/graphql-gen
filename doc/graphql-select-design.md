@@ -293,7 +293,8 @@ queries with `and+` gives one query, and so one request.
   rather than a path: a parse or validation error,
   `MAX_NODE_LIMIT_EXCEEDED`, or a timeout, which GitHub reports with a
   502 or 504 after 10 seconds. A response with errors and no data is
-  `` `Rejected ``. The batching rules below say how the executor is to
+  `` `Rejected ``, and a server error, such as that timeout, is a failed
+  request even when its body has errors. The batching rules below say how the executor is to
   keep such errors from failing unrelated fetches.
 - **Coupling inside a query.** A single `Query.t` has one result, so an
   error under a merged field fails that query as a whole, unless
@@ -467,7 +468,57 @@ Pacing is the runtime's too. The `Api` modules of openapi-gen's `github`
 profile allow four requests at once, and writes one at a time and a
 second apart. The runtime counts any request other than `GET`, `HEAD`
 and `OPTIONS` as a write. GraphQL requests are `POST` requests, so with
-that pacing, queries too would go one at a time and a second apart.
+that pacing, queries too go one at a time and a second apart.
+
+That is stricter than GitHub asks, and could be relaxed. GitHub's
+guidance is to avoid concurrent requests and to pause at least one
+second between mutative requests. A query is not mutative: it costs 1
+point of the secondary limit, and a request with a mutation costs 5.
+GitHub's own throttling plugin for JavaScript,
+[octokit/plugin-throttling.js](https://github.com/octokit/plugin-throttling.js/),
+still sends every GraphQL request through its write gate, a second
+apart, and we do the same for now. Spacing only mutations would need
+openapi-gen's pacing to tell writes from reads by the operation rather
+than by the method, so that `graphql-select-openapi` could mark a query
+as a read.
+
+### GitHub's limits
+
+GitHub's page
+[Rate limits and query limits for the GraphQL API](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
+sets the limits that queries must respect. They are subject to change.
+
+**The primary limit** is in points per hour: 5,000 for a user, 10,000
+for an app of a GitHub Enterprise Cloud organisation, and 1,000 per
+repository for the `GITHUB_TOKEN` of GitHub Actions. A query's cost
+assumes that each connection returns as many nodes as its `first` or
+`last` asks for: the number of requests needed to fetch them all,
+divided by 100, at least 1. The `rateLimit` field of a query gives its
+cost and what remains, and every response has the `x-ratelimit-*`
+headers. A query over the limit gets a 200 with errors and
+`x-ratelimit-remaining: 0`; `Graphql_select_openapi.classify`
+recognises it, and the runner waits until `x-ratelimit-reset`.
+
+**Secondary limits** cap the rate rather than the total: at most 100
+concurrent requests, shared with the REST API, 2,000 points a minute for
+GraphQL, 60 seconds of CPU time a minute, and about 80 requests that
+create content a minute, 500 an hour. A secondary limit comes as a 200
+or a 403 whose message says so. GitHub asks clients to wait as long as
+`Retry-After` says, or else until `x-ratelimit-reset` when no points
+remain, or else at least a minute, then longer and longer.
+
+**Query limits** apply before a query runs. Every connection needs a
+`first` or `last` argument between 1 and 100, and one call cannot ask for
+more than 500,000 nodes in all. A query that uses too many resources
+while it runs is stopped, and its response has partial data with an
+error, which the decoding reports at the paths concerned. A query that
+takes more than 10 seconds gets a 502 or 504, and GitHub deducts extra
+points from the next hour's limit. Queries are idempotent, so the runner
+sends a timed-out query again, and each try may time out and cost
+points again. For a heavy query, smaller pages or a split query are
+better than retries, which a client made with `~retry:no_retry`, such as
+`Github.Client.make ~retry:Github.no_retry auth` with the README's
+`Github`, does not make.
 
 ### Without the handler
 
