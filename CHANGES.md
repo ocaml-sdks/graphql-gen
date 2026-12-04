@@ -13,3 +13,5 @@ First release. These packages were part of
   `openapi-runtime`, for every runner of openapi-gen. `classify` lets an
   API's retry rules recognise rate limits reported in a 200 response, as
   GitHub, Linear and Shopify do. Connections are followed page by page.
+  Queries are paced as reads, and mutations as mutations: with GitHub's
+  pacing, queries go up to four at once, mutations a second apart.

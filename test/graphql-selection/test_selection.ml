@@ -118,8 +118,9 @@ let () =
        (Add_star_payload.starrable Starrable.viewer_has_starred));
   let op = O.Query.op (Query.viewer User.login) and m = O.Mutation.op (star "R_1") in
   let http = R.to_http ~base_url:"https://api.github.com" ~auth:(R.Token "t") op in
-  Printf.printf "== operations\n  query: %s %s, idempotent %b\n  mutation: idempotent %b\n  body: %s\n" http.meth http.url
-    (op.idempotent = Some true) (m.idempotent = Some true) (Option.get http.body)
+  Printf.printf "== operations\n  query: %s %s, idempotent %b, mutation %b\n  mutation: idempotent %b, mutation %b\n  body: %s\n"
+    http.meth http.url (op.idempotent = Some true) (op.mutation = Some true) (m.idempotent = Some true) (m.mutation = Some true)
+    (Option.get http.body)
 
 (* Decoding: canned responses through the operations, as a runner would
    decode them. *)

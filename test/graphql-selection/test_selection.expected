@@ -221,8 +221,8 @@ mutation($input: AddStarInput!) {
 }
   $input = {"starrableId":"R_1","clientMutationId":null}
 == operations
-  query: POST https://api.github.com/graphql, idempotent true
-  mutation: idempotent false
+  query: POST https://api.github.com/graphql, idempotent true, mutation false
+  mutation: idempotent false, mutation true
   body: {"query":"query {\n  viewer {\n    login\n  }\n}\n"}
 == a connection
   ok: Some [#12 "A" [bug, easy];

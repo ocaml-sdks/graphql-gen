@@ -6,3 +6,5 @@ RATE_LIMITED, reset in an hour     error: API rate limit exceeded (RATE_LIMITED)
 query, 502 then data               ok, login octocat, 0 error(s)
 mutation, 502 (not sent again)     error: HTTP 502, unexpected response: Expected JSON value but found B
 connection, 2 pages                ok, a, b, c
+2 queries, GitHub's pacing         ok, not spaced
+2 mutations, GitHub's pacing       ok, a second apart
