@@ -1,9 +1,19 @@
-(* input IssueOrder: ways in which lists of issues can be ordered upon return. *)
+(** The input object [IssueOrder].
+
+Ways in which lists of issues can be ordered upon return. *)
 
 open Graphql_select
 
 type t = Types.issue_order
 
-(* direction: OrderDirection!; field: IssueOrderField! *)
-let make ~(direction : Types.order_direction) ~(field : Types.issue_order_field) () : t =
-  Input.make [ Input.field "direction" Order_direction.jsont direction; Input.field "field" Issue_order_field.jsont field ]
+(** [make ()] is the input object with the fields given.
+
+{ul
+ {- [field]: The field in which to order issues by.}
+ {- [direction]: The direction in which to order issues by the specified field.}} *)
+let make ~field ~direction () : t =
+  Input.make
+    [
+      Input.field "field" Issue_order_field.jsont field;
+      Input.field "direction" Order_direction.jsont direction;
+    ]

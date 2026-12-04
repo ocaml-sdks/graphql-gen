@@ -1,4 +1,10 @@
-(* enum OrderDirection *)
+(** The enum [OrderDirection].
+
+Possible directions in which to order a list of items when provided an [orderBy] argument.
+
+{ul
+ {- [`ASC]: Specifies an ascending order for a given [orderBy] argument.}
+ {- [`DESC]: Specifies a descending order for a given [orderBy] argument.}} *)
 
 type t = Types.order_direction
 

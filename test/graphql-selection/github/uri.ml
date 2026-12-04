@@ -1,4 +1,6 @@
-(* scalar URI: an RFC 3986, RFC 3987, and RFC 6570 (level 4) compliant URI string. *)
+(** The scalar [URI].
+
+An RFC 3986, RFC 3987, and RFC 6570 (level 4) compliant URI string. *)
 
 type t = Types.uri = Uri of string [@@unboxed]
 

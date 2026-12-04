@@ -22,3 +22,10 @@
  (description "GraphQL over HTTP (GitHub's API v4, or another) as openapi-runtime operations, so that every runner of openapi-gen (openapi-lwt, openapi-eio, openapi-async; fetch), retry rule and pacing applies: documents written by hand or graphql-select's typed queries, errors without data, GitHub's rate limits in a 200, connections followed.")
  (tags (graphql openapi http github))
  (depends (ocaml (>= 4.14)) dune (graphql-select (= :version)) (openapi-runtime (>= 0.1.0)) (jsont (>= 0.4.0)) (bytesrw (and (>= 0.1.0) :with-test)) (ptime (and (>= 1.2.0) :with-test))))
+
+(package
+ (name graphql-gen)
+ (synopsis "OCaml modules for graphql-select from a GraphQL schema")
+ (description "Reads a GraphQL schema, as an introspection query returns it, and writes one OCaml module per type for graphql-select: phantom types, one value per field, enums as polymorphic variants, input object builders, with the schema's descriptions as documentation. Profiles map an API's custom scalars, such as GitHub's or Cloudflare's.")
+ (tags (graphql codegen))
+ (depends (ocaml (>= 4.14)) dune (openapi-gen (>= 0.1.0)) (yojson (>= 2.0.0)) (graphql-select (and (= :version) :with-test))))

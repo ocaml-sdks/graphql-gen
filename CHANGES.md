@@ -9,6 +9,15 @@ First release. These packages were part of
   conditions, connections, and errors routed to the field they concern.
   Codecs of GraphQL's scalars: `Int` and `BigInt` as `int64`, `DateTime`
   and `Date` as Ptime values. It depends only on jsont and ptime.
+- `graphql-gen`: the generator. It reads a schema's introspection and
+  writes one module per type for `graphql-select`: phantom types, one
+  value per field with its arguments, options where the schema allows
+  `null`, enums as polymorphic variants with `` `Unknown ``, input
+  objects' `make` and `clear_<field>`, interfaces' and unions' type
+  conditions, Relay connections, descriptions as documentation and
+  deprecations as alerts. Profiles map the custom scalars of GitHub and
+  of Cloudflare's Analytics API. The GitHub types of the tests are now
+  generated from a part of GitHub's schema.
 - `graphql-select-openapi`: GraphQL requests as operations of
   `openapi-runtime`, for every runner of openapi-gen. `classify` lets an
   API's retry rules recognise rate limits reported in a 200 response, as

@@ -1,0 +1,13 @@
+; The generator: modules for graphql-select from a schema's introspection.
+(library
+ (name graphql_gen)
+ (public_name graphql-gen)
+ (modules introspection profile emit)
+ (libraries openapi-gen yojson))
+
+(executable
+ (name main)
+ (public_name graphql-gen)
+ (package graphql-gen)
+ (modules main)
+ (libraries graphql_gen))

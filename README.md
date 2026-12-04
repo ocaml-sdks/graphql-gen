@@ -9,12 +9,8 @@ or with Lwt in JavaScript.
 - **`graphql-select-openapi`** sends GraphQL requests as operations of
   [openapi-gen](https://github.com/ocaml-sdks/openapi-gen)'s runtime, so
   that its runners, retries and pacing apply to them.
-
-**Not done yet: the generator.** A typed query needs a module for each
-GraphQL type of the API, which a generator will write from the API's
-schema. Until then, such modules are written by hand.
-`test/graphql-selection/github` has a few of GitHub's, written the way
-the generator will write them.
+- **`graphql-gen`** writes, from an API's schema, the modules that typed
+  queries need: one per GraphQL type, with one value per field.
 
 ## Installing
 
@@ -102,13 +98,17 @@ let fetch client = Graphql.run client (Graphql_select_openapi.Query.op two_repos
 ```
 
 This sends one document, which asks for both repositories, and decodes
-the response into a pair. `Github_graphql` is the hand-written module of
-`test/graphql-selection/github`.
+the response into a pair. `Github_graphql` is the library of
+`test/graphql-selection/github`, which graphql-gen generated from a part
+of GitHub's schema: see [Generating the modules](doc/generator.md).
 
 ## Documentation
 
+- [Generating the modules of a GraphQL API](doc/generator.md):
+  graphql-gen, its profiles, and what it writes.
 - [The design of graphql-select](doc/graphql-select-design.md):
-  selections, printing, decoding and errors, and the generator to come.
+  selections, printing, decoding and errors, the generator, and the
+  executor to come.
 - [The API documentation](https://ocaml-sdks.github.io/graphql-gen/).
 - [Running operations](https://github.com/ocaml-sdks/openapi-gen/blob/main/doc/runners.md),
   in openapi-gen: clients, retries, pacing and logs.
@@ -119,8 +119,9 @@ the response into a pair. `Github_graphql` is the hand-written module of
 |---|---|
 | `graphql-select` | `Graphql_select`: selections, documents, responses and errors, and codecs of GraphQL's scalars |
 | `graphql-select-openapi` | `Graphql_select_openapi`: GraphQL requests as operations of `openapi-runtime`, for every runner of openapi-gen |
+| `graphql-gen` | The `graphql-gen` command, and its library `Graphql_gen`: modules for `graphql-select` from a schema's introspection |
 
-Both work with OCaml 4.14 or later. openapi-gen's Eio and Async runners
+All three work with OCaml 4.14 or later. openapi-gen's Eio and Async runners
 need OCaml 5.1 or later.
 
 ## Development
@@ -140,12 +141,14 @@ together with the code that needs it.
 
 The repository's directories:
 
-- `graphql-select/` and `graphql-select-openapi/`: the two packages;
-- `test/`: their tests, and the hand-written GitHub types of
-  `test/graphql-selection/github`;
+- `graphql-select/` and `graphql-select-openapi/`: the two libraries;
+- `gen/`: the generator, `graphql-gen`;
+- `test/`: their tests, with the GitHub types of
+  `test/graphql-selection/github`, generated from `schema.json` there,
+  and the constructs of `test/generator/constructs`;
 - `checks/graphql/`: GraphQL with every runner of openapi-gen, against a
   fake server (`run.sh`); CI runs it;
-- `doc/`: the design note.
+- `doc/`: the generator's guide and the design note.
 
 ## Licence
 

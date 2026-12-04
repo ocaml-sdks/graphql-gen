@@ -12,7 +12,7 @@ on:
 env:
   OPENAPI_GEN: git+https://github.com/ocaml-sdks/openapi-gen.git#9b151e3aa56cccdcae7e36e3f4882cd02a048e94
   OPENAPI_GEN_PACKAGES: >-
-    openapi-runtime openapi-lwt openapi-lwt-curl openapi-lwt-cohttp openapi-lwt-js
+    openapi-runtime openapi-gen openapi-lwt openapi-lwt-curl openapi-lwt-cohttp openapi-lwt-js
     openapi-eio openapi-async
 
 jobs:
@@ -25,11 +25,14 @@ jobs:
           ocaml-compiler: "5.4"
       - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       - run: for p in $OPENAPI_GEN_PACKAGES; do opam pin add -n --yes "$p" "$OPENAPI_GEN"; done
-      - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam
+      - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam ./graphql-gen.opam
       # The opam files (generated from dune-project) as opam-repository
       # checks them.
       - run: opam lint *.opam
-      - run: opam exec -- dune build -p graphql-select,graphql-select-openapi @install @runtest
+      - run: opam exec -- dune build -p graphql-select,graphql-select-openapi,graphql-gen @install @runtest
+      # The generated modules of the tests are promoted: regenerating them
+      # changes nothing.
+      - run: opam exec -- dune build @install ./test/graphql-selection/github ./test/generator/constructs && git diff --exit-code
       # graphql-select alone (jsont and ptime), with its test.
       - run: opam exec -- dune build -p graphql-select @install @test/graphql-select/runtest
       # README.md's examples, checked by mdx in the dev profile (they use
@@ -114,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [graphql-select, graphql-select-openapi]
+        package: [graphql-select, graphql-select-openapi, graphql-gen]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

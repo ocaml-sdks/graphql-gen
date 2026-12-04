@@ -1,7 +1,7 @@
 == nested: a connection, its nodes and pageInfo
-query($name: String!, $owner: String!, $first: Int, $states: [IssueState!], $first_2: Int) {
-  repository(name: $name, owner: $owner) {
-    issues(first: $first, states: $states) {
+query($owner: String!, $name: String!, $states: [IssueState!], $first: Int, $first_2: Int) {
+  repository(owner: $owner, name: $name) {
+    issues(states: $states, first: $first) {
       nodes {
         number
         title
@@ -18,15 +18,15 @@ query($name: String!, $owner: String!, $first: Int, $states: [IssueState!], $fir
     }
   }
 }
-  $name = "dune"
   $owner = "ocaml"
-  $first = 2
+  $name = "dune"
   $states = ["OPEN"]
+  $first = 2
   $first_2 = 10
 == with a cursor
-query($name: String!, $owner: String!, $after: String, $first: Int, $states: [IssueState!], $first_2: Int) {
-  repository(name: $name, owner: $owner) {
-    issues(after: $after, first: $first, states: $states) {
+query($owner: String!, $name: String!, $states: [IssueState!], $after: String, $first: Int, $first_2: Int) {
+  repository(owner: $owner, name: $name) {
+    issues(states: $states, after: $after, first: $first) {
       nodes {
         number
         title
@@ -43,16 +43,16 @@ query($name: String!, $owner: String!, $after: String, $first: Int, $states: [Is
     }
   }
 }
-  $name = "dune"
   $owner = "ocaml"
+  $name = "dune"
+  $states = ["OPEN"]
   $after = "Y3Vyc29yOjI="
   $first = 2
-  $states = ["OPEN"]
   $first_2 = 10
 == the document depends only on the shape: other cursor, same document: true
 == merging: equal arguments merge, recursively
-query($name: String!, $owner: String!, $first: Int, $first_2: Int) {
-  repository(name: $name, owner: $owner) {
+query($owner: String!, $name: String!, $first: Int, $first_2: Int) {
+  repository(owner: $owner, name: $name) {
     name
     issues_1: issues(first: $first) {
       nodes {
@@ -68,27 +68,27 @@ query($name: String!, $owner: String!, $first: Int, $first_2: Int) {
     }
   }
 }
-  $name = "dune"
   $owner = "ocaml"
+  $name = "dune"
   $first = 10
   $first_2 = 5
 == two repositories at the root (and+): one request, aliased
-query($name: String!, $owner: String!, $name_2: String!, $owner_2: String!) {
-  repository_1: repository(name: $name, owner: $owner) {
+query($owner: String!, $name: String!, $owner_2: String!, $name_2: String!) {
+  repository_1: repository(owner: $owner, name: $name) {
     stargazerCount
     nameWithOwner
   }
-  repository_2: repository(name: $name_2, owner: $owner_2) {
+  repository_2: repository(owner: $owner_2, name: $name_2) {
     stargazerCount
   }
 }
-  $name = "dune"
   $owner = "ocaml"
-  $name_2 = "opam"
+  $name = "dune"
   $owner_2 = "ocaml"
+  $name_2 = "opam"
 == a union: state differs in type, title does not
-query($name: String!, $owner: String!, $number: Int!) {
-  repository(name: $name, owner: $owner) {
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) {
       __typename
       ... on Issue {
@@ -103,8 +103,8 @@ query($name: String!, $owner: String!, $number: Int!) {
     }
   }
 }
-  $name = "dune"
   $owner = "ocaml"
+  $name = "dune"
   $number = 1
 == an interface: node(id:), on_<type>
 query($id: ID!) {
@@ -154,21 +154,21 @@ query {
   __typename
 }
 == an input object, a date, an enum list
-query($name: String!, $owner: String!, $labels: [String!], $last: Int, $orderBy: IssueOrder, $states: [IssueState!]) {
-  repository(name: $name, owner: $owner) {
-    issues(labels: $labels, last: $last, orderBy: $orderBy, states: $states) {
+query($owner: String!, $name: String!, $orderBy: IssueOrder, $labels: [String!], $states: [IssueState!], $last: Int) {
+  repository(owner: $owner, name: $name) {
+    issues(orderBy: $orderBy, labels: $labels, states: $states, last: $last) {
       nodes {
         createdAt
       }
     }
   }
 }
-  $name = "dune"
   $owner = "ocaml"
+  $name = "dune"
+  $orderBy = {"field":"CREATED_AT","direction":"DESC"}
   $labels = ["bug"]
-  $last = 3
-  $orderBy = {"direction":"DESC","field":"CREATED_AT"}
   $states = ["OPEN","LOCKED"]
+  $last = 3
 == a required root, rate limit
 query {
   viewer {
@@ -185,9 +185,9 @@ query Viewer {
   }
 }
 == compact: a union, aliases, an interface
-query Compact($name:String!,$owner:String!,$number:Int!,$id:ID!){repository(name:$name,owner:$owner){issueOrPullRequest(number:$number){__typename...on Issue{state_1:state title}...on PullRequest{state_2:state title}}}node(id:$id){__typename...on Issue{author{login}}}viewer{__typename}}
-  $name = "dune"
+query Compact($owner:String!,$name:String!,$number:Int!,$id:ID!){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){__typename...on Issue{state_1:state title}...on PullRequest{state_2:state title}}}node(id:$id){__typename...on Issue{author{login}}}viewer{__typename}}
   $owner = "ocaml"
+  $name = "dune"
   $number = 1
   $id = "I_1"
 == mutations are never merged

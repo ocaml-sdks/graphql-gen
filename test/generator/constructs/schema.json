@@ -1,0 +1,899 @@
+{
+ "data": {
+  "__schema": {
+   "queryType": {
+    "name": "Root"
+   },
+   "mutationType": {
+    "name": "Mut"
+   },
+   "subscriptionType": null,
+   "types": [
+    {
+     "kind": "OBJECT",
+     "name": "Root",
+     "description": "The root of queries, named otherwise than Query.",
+     "fields": [
+      {
+       "name": "request",
+       "description": "A field named as a function of Graphql_select.Query.",
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "string",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "thing",
+       "description": null,
+       "args": [
+        {
+         "name": "id",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "SCALAR",
+           "name": "ID",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "OBJECT",
+        "name": "Thing",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "things",
+       "description": "Things, filtered and sorted.",
+       "args": [
+        {
+         "name": "limit",
+         "description": "At most this many things.",
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "SCALAR",
+           "name": "uint64",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        },
+        {
+         "name": "filter",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "INPUT_OBJECT",
+           "name": "ThingFilter",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        },
+        {
+         "name": "orderBy",
+         "description": null,
+         "type": {
+          "kind": "LIST",
+          "name": null,
+          "ofType": {
+           "kind": "NON_NULL",
+           "name": null,
+           "ofType": {
+            "kind": "ENUM",
+            "name": "ThingOrder",
+            "ofType": null
+           }
+          }
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "LIST",
+         "name": null,
+         "ofType": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "OBJECT",
+           "name": "Thing",
+           "ofType": null
+          }
+         }
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "search",
+       "description": null,
+       "args": [
+        {
+         "name": "text",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "SCALAR",
+           "name": "string",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        },
+        {
+         "name": "type",
+         "description": null,
+         "type": {
+          "kind": "ENUM",
+          "name": "Kind",
+          "ofType": null
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "LIST",
+        "name": null,
+        "ofType": {
+         "kind": "UNION",
+         "name": "SearchResult",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "matrix",
+       "description": "Lists of lists, nullable at every level.",
+       "args": [],
+       "type": {
+        "kind": "LIST",
+        "name": null,
+        "ofType": {
+         "kind": "LIST",
+         "name": null,
+         "ofType": {
+          "kind": "SCALAR",
+          "name": "uint64",
+          "ofType": null
+         }
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "count",
+       "description": "A scalar field with a required argument only.",
+       "args": [
+        {
+         "name": "since",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "SCALAR",
+           "name": "Date",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "uint64",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "old",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "string",
+        "ofType": null
+       },
+       "isDeprecated": true,
+       "deprecationReason": "Use thing."
+      },
+      {
+       "name": "shape",
+       "description": null,
+       "args": [
+        {
+         "name": "sides",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "SCALAR",
+           "name": "uint64",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "INTERFACE",
+        "name": "Shape",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      }
+     ],
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "OBJECT",
+     "name": "Mut",
+     "description": "The root of mutations.",
+     "fields": [
+      {
+       "name": "rename",
+       "description": null,
+       "args": [
+        {
+         "name": "input",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "INPUT_OBJECT",
+           "name": "RenameInput",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "OBJECT",
+        "name": "Thing",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      }
+     ],
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "INTERFACE",
+     "name": "Shape",
+     "description": "Something with sides.",
+     "fields": [
+      {
+       "name": "sides",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "uint64",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "area",
+       "description": null,
+       "args": [
+        {
+         "name": "unit",
+         "description": null,
+         "type": {
+          "kind": "SCALAR",
+          "name": "string",
+          "ofType": null
+         },
+         "defaultValue": "\"m2\""
+        }
+       ],
+       "type": {
+        "kind": "SCALAR",
+        "name": "float64",
+        "ofType": null
+       },
+       "isDeprecated": true,
+       "deprecationReason": "Areas are approximate."
+      }
+     ],
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": [
+      {
+       "kind": "OBJECT",
+       "name": "Thing",
+       "ofType": null
+      }
+     ]
+    },
+    {
+     "kind": "OBJECT",
+     "name": "Thing",
+     "description": "A thing, with *Markdown* in its `description`.",
+     "fields": [
+      {
+       "name": "id",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "ID",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "name",
+       "description": "Its name (* which does not end a comment here.",
+       "args": [],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "string",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "type",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "ENUM",
+        "name": "Kind",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "sides",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "uint64",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "area",
+       "description": null,
+       "args": [
+        {
+         "name": "unit",
+         "description": null,
+         "type": {
+          "kind": "SCALAR",
+          "name": "string",
+          "ofType": null
+         },
+         "defaultValue": "\"m2\""
+        }
+       ],
+       "type": {
+        "kind": "SCALAR",
+        "name": "float64",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "url",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "Url",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "homepage",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "Url",
+        "ofType": null
+       },
+       "isDeprecated": true,
+       "deprecationReason": "Use url."
+      },
+      {
+       "name": "tags",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "LIST",
+         "name": null,
+         "ofType": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "SCALAR",
+           "name": "string",
+           "ofType": null
+          }
+         }
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "parent",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "OBJECT",
+        "name": "Thing",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "date",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "Date",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "at",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "Time",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "list",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "OBJECT",
+        "name": "List",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "otherId",
+       "description": "An identifier of something else.",
+       "args": [],
+       "type": {
+        "kind": "SCALAR",
+        "name": "ID",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      }
+     ],
+     "inputFields": null,
+     "interfaces": [
+      {
+       "kind": "INTERFACE",
+       "name": "Shape",
+       "ofType": null
+      }
+     ],
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "OBJECT",
+     "name": "List",
+     "description": "A type whose module would hide the standard library's.",
+     "fields": [
+      {
+       "name": "items",
+       "description": null,
+       "args": [],
+       "type": {
+        "kind": "LIST",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "string",
+         "ofType": null
+        }
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
+      }
+     ],
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "UNION",
+     "name": "SearchResult",
+     "description": "A thing or a list.",
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": [
+      {
+       "kind": "OBJECT",
+       "name": "Thing",
+       "ofType": null
+      },
+      {
+       "kind": "OBJECT",
+       "name": "List",
+       "ofType": null
+      }
+     ]
+    },
+    {
+     "kind": "ENUM",
+     "name": "Kind",
+     "description": "Lower-case values, and one named Unknown.",
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": [
+      {
+       "name": "small",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "LARGE",
+       "description": "Large ones.",
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "Unknown",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "date_ASC",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "OLD",
+       "description": null,
+       "isDeprecated": true,
+       "deprecationReason": "Gone."
+      }
+     ],
+     "possibleTypes": null
+    },
+    {
+     "kind": "ENUM",
+     "name": "ThingOrder",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": [
+      {
+       "name": "date_ASC",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "date_DESC",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      }
+     ],
+     "possibleTypes": null
+    },
+    {
+     "kind": "INPUT_OBJECT",
+     "name": "ThingFilter",
+     "description": "A filter, which may nest.",
+     "fields": null,
+     "inputFields": [
+      {
+       "name": "date_geq",
+       "description": null,
+       "type": {
+        "kind": "SCALAR",
+        "name": "Date",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "AND",
+       "description": null,
+       "type": {
+        "kind": "LIST",
+        "name": null,
+        "ofType": {
+         "kind": "NON_NULL",
+         "name": null,
+         "ofType": {
+          "kind": "INPUT_OBJECT",
+          "name": "ThingFilter",
+          "ofType": null
+         }
+        }
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "name",
+       "description": null,
+       "type": {
+        "kind": "SCALAR",
+        "name": "string",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "kind",
+       "description": null,
+       "type": {
+        "kind": "ENUM",
+        "name": "Kind",
+        "ofType": null
+       },
+       "defaultValue": "LARGE"
+      },
+      {
+       "name": "sel",
+       "description": null,
+       "type": {
+        "kind": "SCALAR",
+        "name": "string",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "limit",
+       "description": null,
+       "type": {
+        "kind": "SCALAR",
+        "name": "uint64",
+        "ofType": null
+       },
+       "defaultValue": null
+      }
+     ],
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "INPUT_OBJECT",
+     "name": "RenameInput",
+     "description": null,
+     "fields": null,
+     "inputFields": [
+      {
+       "name": "id",
+       "description": null,
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "ID",
+         "ofType": null
+        }
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "name",
+       "description": null,
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "string",
+         "ofType": null
+        }
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "note",
+       "description": null,
+       "type": {
+        "kind": "SCALAR",
+        "name": "string",
+        "ofType": null
+       },
+       "defaultValue": null
+      }
+     ],
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "uint64",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "float64",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "string",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "Date",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "Time",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "Boolean",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "ID",
+     "description": null,
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "SCALAR",
+     "name": "Url",
+     "description": "A URL, a custom scalar that the profile does not map.",
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null
+    },
+    {
+     "kind": "OBJECT",
+     "name": "__Type",
+     "description": null,
+     "fields": [],
+     "inputFields": null,
+     "interfaces": [],
+     "enumValues": null,
+     "possibleTypes": null
+    }
+   ]
+  }
+ }
+}

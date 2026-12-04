@@ -1,0 +1,51 @@
+== a query
+query($limit: uint64!, $filter: ThingFilter!, $orderBy: [ThingOrder!], $text: string!, $type: Kind, $sides: uint64!, $unit: string) {
+  things(limit: $limit, filter: $filter, orderBy: $orderBy) {
+    id
+    name
+    type
+    tags
+    url
+    at
+  }
+  search(text: $text, type: $type) {
+    __typename
+    ... on Thing {
+      name
+    }
+    ... on List {
+      items
+    }
+  }
+  matrix
+  request
+  shape(sides: $sides) {
+    sides
+    area(unit: $unit)
+    __typename
+    ... on Thing {
+      name
+    }
+  }
+  old
+}
+  $limit = 10
+  $filter = {"date_geq":"2026-12-01","AND":[{"name":"a"},{"kind":"small"}],"limit":5,"sel":null}
+  $orderBy = ["date_ASC"]
+  $text = "x"
+  $type = "HUGE"
+  $sides = 3
+  $unit = "cm2"
+thing t1 one date_ASC [a,b] https://example.com 2026-12-04T10:00:00-00:00
+thing t2 two NEW [] - -
+search three; a list; other Other; null
+matrix 1,null; null
+request r, old -
+shape 4 1.5 four
+== a mutation
+mutation($input: RenameInput!) {
+  rename(input: $input) {
+    name
+  }
+}
+  $input = {"id":"t1","name":"new","note":null}

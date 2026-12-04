@@ -1,15 +1,34 @@
-(* type Issue *)
+(** The object type [Issue].
+
+An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. *)
 
 open Graphql_select
 
 type t = Types.issue
 
-let author (sel : ('a, Types.actor) Selection.t) : ('a option, t) Selection.t = Field.obj "author" "Actor" Field.named sel
-let closed : (bool, t) Selection.t = Field.scalar "closed" "Boolean" Field.(non_null named) Jsont.bool
-let created_at : (Ptime.t, t) Selection.t = Field.scalar "createdAt" "DateTime" Field.(non_null named) Scalar.date_time
-let id : (t Id.t, t) Selection.t = Field.scalar "id" "ID" Field.(non_null named) Id.jsont
+(** The actor who authored the comment. *)
+let author (sel : ('a, Types.actor) Selection.t) : ('a option, t) Selection.t =
+  Field.obj "author" "Actor" Field.named sel
 
-(* labels(after: String, before: String, first: Int, last: Int, orderBy: LabelOrder = {...}): LabelConnection *)
+(** Indicates if the object is closed (definition of closed may depend on type) *)
+let closed : (bool, t) Selection.t =
+  Field.scalar "closed" "Boolean" Field.(non_null named) Jsont.bool
+
+(** Identifies the date and time when the object was created. *)
+let created_at : (Ptime.t, t) Selection.t =
+  Field.scalar "createdAt" "DateTime" Field.(non_null named) Scalar.date_time
+
+(** The Node ID of the Issue object *)
+let id : (t Id.t, t) Selection.t =
+  Field.scalar "id" "ID" Field.(non_null named) Id.jsont
+
+(** A list of labels associated with the object.
+
+{ul
+ {- [after]: Returns the elements in the list that come after the specified cursor.}
+ {- [before]: Returns the elements in the list that come before the specified cursor.}
+ {- [first]: Returns the first {e n} elements from the list.}
+ {- [last]: Returns the last {e n} elements from the list.}} *)
 let labels ?after ?before ?first ?last (sel : ('a, Types.label_connection) Selection.t) : ('a option, t) Selection.t =
   Field.obj "labels" "LabelConnection" Field.named
     ~args:
@@ -21,11 +40,22 @@ let labels ?after ?before ?first ?last (sel : ('a, Types.label_connection) Selec
       ]
     sel
 
-let number : (int64, t) Selection.t = Field.scalar "number" "Int" Field.(non_null named) Scalar.int
+(** Identifies the issue number. *)
+let number : (int64, t) Selection.t =
+  Field.scalar "number" "Int" Field.(non_null named) Scalar.int
 
+(** The repository associated with this node. *)
 let repository (sel : ('a, Types.repository) Selection.t) : ('a, t) Selection.t =
   Field.obj "repository" "Repository" Field.(non_null named) sel
 
-let state : (Types.issue_state, t) Selection.t = Field.scalar "state" "IssueState" Field.(non_null named) Issue_state.jsont
-let title : (string, t) Selection.t = Field.scalar "title" "String" Field.(non_null named) Jsont.string
-let url : (Types.uri, t) Selection.t = Field.scalar "url" "URI" Field.(non_null named) Uri.jsont
+(** Identifies the state of the issue. *)
+let state : (Types.issue_state, t) Selection.t =
+  Field.scalar "state" "IssueState" Field.(non_null named) Issue_state.jsont
+
+(** Identifies the issue title. *)
+let title : (string, t) Selection.t =
+  Field.scalar "title" "String" Field.(non_null named) Jsont.string
+
+(** The HTTP URL for this issue *)
+let url : (Types.uri, t) Selection.t =
+  Field.scalar "url" "URI" Field.(non_null named) Uri.jsont

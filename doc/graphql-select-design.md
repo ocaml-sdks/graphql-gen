@@ -36,10 +36,11 @@ Requests go through the `graphql-select-openapi` package, module
 bindings do. So authentication, retries, rate limits, pacing, logging
 and the runners are shared, not rewritten.
 
-The rest is planned: the generator, the executor and the front-end.
-Until the generator exists, the modules of GitHub's types are written by
-hand, in the form the generator is to emit. The tests have a few, in
-`test/graphql-selection/github`. Each section below says what exists.
+The generator exists too, as a first version: the `graphql-gen`
+package writes the modules of a schema's types from its introspection.
+The tests' GitHub types, in `test/graphql-selection/github`, are
+generated from a part of GitHub's schema. The executor and the
+front-end are planned. Each section below says what exists.
 
 ## Goals and non-goals
 
@@ -84,8 +85,8 @@ Shopify's codes. For documents written by hand,
 with `fold_connection`.
 
 ```
- Executor (planned)          GitHub modules (planned;        .graphql front-end
-   effect handler              written by hand for now)       (optional, planned)
+ Executor (planned)          API modules (generated         .graphql front-end
+   effect handler              by graphql-gen)                (optional, planned)
             │                             │                            │
             ▼                             ▼                            │
    Queries (Query.t, Mutation.t) ──▶ Selections (Selection.t) ◀────────┘
@@ -118,10 +119,10 @@ val ( and+ ) : ('a, 'k) t -> ('b, 'k) t -> ('a * 'b, 'k) t
 
 ### One module per GraphQL type
 
-The generator is to emit one module per GraphQL type and one value per
+The generator emits one module per GraphQL type and one value per
 field. Scalar fields are selections. Object fields take a child
 selection. Required arguments are labelled and optional ones are
-optional. The hand-written modules of the tests have this form:
+optional. The generated modules have this form:
 
 ```ocaml
 module Repository : sig
@@ -191,8 +192,8 @@ a decoding error that carries the field's path.
 - **Dates.** `DateTime` is `Ptime.t` and `Date` is `Ptime.date`, as in
   the REST bindings. `Graphql_select.Scalar` has the codecs.
 - **Other custom scalars**, such as `URI`, `GitObjectID` and `HTML`, are
-  types of their own with string conversions. In the hand-written
-  modules, `URI` is `Uri of string`.
+  types of their own with string conversions: `URI` is
+  `Uri of string`.
 - **`@oneOf` input objects**, standard GraphQL that Shopify uses, are to
   be a variant, `` [ `A of ... | `B of ... ] ``, rather than a `make`
   with optional fields where passing two fails at run time.
@@ -540,15 +541,19 @@ OCaml 4.
 
 ## Code generation
 
-The generator does not exist yet, but the hand-written modules of the
-tests follow the layout it is to emit. It is to read the GraphQL schema
-that GitHub publishes and emit plain OCaml modules.
-Nothing in it is specific to GitHub, so it would also work for the
-schemas of GitHub Enterprise Server and of other GraphQL APIs.
+The generator, `graphql-gen`, reads a schema as an introspection query
+returns it, such as the one GitHub publishes, and emits plain OCaml
+modules. Nothing in it is specific to GitHub: a **profile** maps an
+API's custom scalars to OCaml types, and names the integer arguments
+small enough for an `int`. There are profiles for GitHub and for
+Cloudflare's Analytics API. [Generating the modules](generator.md) shows
+how to run it and what it writes.
 
 ### Module layout
 
-The hand-written modules of the tests follow this layout.
+The generator writes this layout, plus `Selection`, `Id` and
+`Connection`, which include graphql-select's, so that opening the
+library is enough.
 
 - **`Types`**: type definitions only. It holds the phantom types of every
   object, interface and union, the enum variant types, the scalar types
@@ -563,22 +568,37 @@ The hand-written modules of the tests follow this layout.
 
 ### Size
 
-GitHub's schema is large, and the generated library will be too. With
-one compilation unit per type, a program links only the modules it
+GitHub's schema is large, and the generated library is too. With one
+compilation unit per type, a program links only the modules it
 references, so the cost falls on installation, not on each user build.
-Milestone 2 measures build time and binary size, natively and with
-js\_of\_ocaml and wasm\_of\_ocaml. Stripe's REST bindings showed that the
-cost of a large generated library is mostly compile time. The fallback
-is a generator mode that emits only a requested subset of types.
+Stripe's REST bindings showed that the cost of a large generated library
+is mostly compile time, and so it is here:
+
+| | GitHub | Cloudflare |
+|---|---|---|
+| Modules written | 1,866 | 2,262 |
+| Build, bytecode and native, 8 cores | 2 min 52 s | 5 min 21 s |
+| Installed size | 56 MiB | 282 MiB |
+| A program's growth: native, js, wasm | +0.6 MB, +34 KB, +48 KB | +6.9 MB, +955 KB, +1.3 MB |
+
+A program links only what it uses, but a type with many fields brings
+in the enums of all their arguments: Cloudflare's `Account` has hundreds
+of datasets, each with its own `orderBy` enum. Writing those codecs
+where the field uses them, or one module per field of such types, would
+cut that.
+
+The fallback, if installation is too slow, is a generator mode that
+emits only the types that a given set of fields reaches.
 
 ### Where it lives
 
 The core is the `graphql-select` package, in the graphql-gen
 repository, and its transport is the `graphql-select-openapi` package.
-Both were part of openapi-gen until its 0.1.0. The generator will join
-them in graphql-gen. It can share openapi-gen's conversion of
-descriptions to odoc, `Openapi_gen.Markdown_odoc`, its naming rules, and
-jsont. The generated GitHub bindings will live in their own repository,
+Both were part of openapi-gen until its 0.1.0. The generator is the
+`graphql-gen` package, in the same repository. It uses openapi-gen's
+conversion of descriptions to odoc, `Openapi_gen.Markdown_odoc`, and its
+naming rules, so it depends on the `openapi-gen` package; the generated
+code does not. The generated GitHub bindings will live in their own repository,
 as the Cloudflare bindings do.
 
 ### Conventions
@@ -587,9 +607,16 @@ as the Cloudflare bindings do.
   a trailing underscore.
 - **Documentation**: schema descriptions become odoc comments.
 - **Deprecations**: deprecated fields carry `[@@ocaml.deprecated]` with
-  the schema's reason.
+  the schema's reason. OCaml takes that attribute only in a signature,
+  so a deprecated field's value is wrapped in one:
+  `include (struct let f = ... end : sig val f : ... [@@ocaml.deprecated "..."] end)`.
+  Deprecated enum values and arguments carry nothing, since OCaml has no
+  place for an alert there.
 - **Connections**: the generator recognises Relay's connection pattern,
-  and emits `Connection.nodes` and the paging combinators for it.
+  a `nodes` list and a `pageInfo`, and makes the type a
+  `Graphql_select.connection`, so that `Connection.nodes` and
+  `Connection.page_info` apply. The paging combinators come with the
+  executor.
 
 ### Schema evolution
 
@@ -684,8 +711,12 @@ What this asks of the design:
    tests decode canned responses. `checks/graphql` also runs
    `Graphql_select_openapi` with every runner against a fake server,
    with documents written by hand.
-2. **Generator.** The full schema, with measurements of build time and
-   binary size.
+2. **Generator.** A first version: `graphql-gen` writes the modules of
+   GitHub's and Cloudflare's whole schemas, which compile, and the
+   tests' GitHub types are generated. Measurements are under "Size".
+   Left to do: `@oneOf` inputs as variants, type conditions on
+   interfaces, a mode for a subset of the types, and the generated
+   GitHub bindings' own repository.
 3. **Clients.** Mostly there: `Graphql_select_openapi` already runs over
    every runner with the REST bindings' authentication, retries and
    pacing. What remains is `Client.run`, a thin layer over it.

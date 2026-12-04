@@ -1,15 +1,34 @@
-(* type PullRequest *)
+(** The object type [PullRequest].
+
+A repository pull request. *)
 
 open Graphql_select
 
 type t = Types.pull_request
 
-let author (sel : ('a, Types.actor) Selection.t) : ('a option, t) Selection.t = Field.obj "author" "Actor" Field.named sel
-let closed : (bool, t) Selection.t = Field.scalar "closed" "Boolean" Field.(non_null named) Jsont.bool
-let created_at : (Ptime.t, t) Selection.t = Field.scalar "createdAt" "DateTime" Field.(non_null named) Scalar.date_time
-let id : (t Id.t, t) Selection.t = Field.scalar "id" "ID" Field.(non_null named) Id.jsont
+(** The actor who authored the comment. *)
+let author (sel : ('a, Types.actor) Selection.t) : ('a option, t) Selection.t =
+  Field.obj "author" "Actor" Field.named sel
 
-(* labels(after: String, before: String, first: Int, last: Int, orderBy: LabelOrder = {...}): LabelConnection *)
+(** [true] if the pull request is closed *)
+let closed : (bool, t) Selection.t =
+  Field.scalar "closed" "Boolean" Field.(non_null named) Jsont.bool
+
+(** Identifies the date and time when the object was created. *)
+let created_at : (Ptime.t, t) Selection.t =
+  Field.scalar "createdAt" "DateTime" Field.(non_null named) Scalar.date_time
+
+(** The Node ID of the PullRequest object *)
+let id : (t Id.t, t) Selection.t =
+  Field.scalar "id" "ID" Field.(non_null named) Id.jsont
+
+(** A list of labels associated with the object.
+
+{ul
+ {- [after]: Returns the elements in the list that come after the specified cursor.}
+ {- [before]: Returns the elements in the list that come before the specified cursor.}
+ {- [first]: Returns the first {e n} elements from the list.}
+ {- [last]: Returns the last {e n} elements from the list.}} *)
 let labels ?after ?before ?first ?last (sel : ('a, Types.label_connection) Selection.t) : ('a option, t) Selection.t =
   Field.obj "labels" "LabelConnection" Field.named
     ~args:
@@ -21,15 +40,26 @@ let labels ?after ?before ?first ?last (sel : ('a, Types.label_connection) Selec
       ]
     sel
 
-let merged : (bool, t) Selection.t = Field.scalar "merged" "Boolean" Field.(non_null named) Jsont.bool
+(** Whether or not the pull request was merged. *)
+let merged : (bool, t) Selection.t =
+  Field.scalar "merged" "Boolean" Field.(non_null named) Jsont.bool
 
-let number : (int64, t) Selection.t = Field.scalar "number" "Int" Field.(non_null named) Scalar.int
+(** Identifies the pull request number. *)
+let number : (int64, t) Selection.t =
+  Field.scalar "number" "Int" Field.(non_null named) Scalar.int
 
+(** The repository associated with this node. *)
 let repository (sel : ('a, Types.repository) Selection.t) : ('a, t) Selection.t =
   Field.obj "repository" "Repository" Field.(non_null named) sel
 
+(** Identifies the state of the pull request. *)
 let state : (Types.pull_request_state, t) Selection.t =
   Field.scalar "state" "PullRequestState" Field.(non_null named) Pull_request_state.jsont
 
-let title : (string, t) Selection.t = Field.scalar "title" "String" Field.(non_null named) Jsont.string
-let url : (Types.uri, t) Selection.t = Field.scalar "url" "URI" Field.(non_null named) Uri.jsont
+(** Identifies the pull request title. *)
+let title : (string, t) Selection.t =
+  Field.scalar "title" "String" Field.(non_null named) Jsont.string
+
+(** The HTTP URL for this pull request. *)
+let url : (Types.uri, t) Selection.t =
+  Field.scalar "url" "URI" Field.(non_null named) Uri.jsont

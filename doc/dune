@@ -1,0 +1,6 @@
+; generator.md's OCaml examples, checked by mdx in the dev profile, with
+; the modules generated for the tests.
+(mdx
+ (files generator.md)
+ (enabled_if (= %{profile} dev))
+ (libraries github_graphql graphql-select jsont ptime))

@@ -1,0 +1,6 @@
+; Queries built from the modules generated for constructs/schema.json:
+; their documents, and canned responses decoded.
+(test
+ (name test_generator)
+ (package graphql-gen)
+ (libraries constructs graphql-select jsont jsont.bytesrw ptime))

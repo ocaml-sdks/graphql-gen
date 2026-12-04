@@ -1,0 +1,14 @@
+; The modules that graphql-gen writes for schema.json, a small schema with
+; the constructs it handles (Cloudflare's profile), promoted so that they
+; can be read and diffed.
+(library
+ (name constructs)
+ (libraries graphql-select jsont ptime))
+
+(rule
+ (targets types.ml query.ml mutation.ml selection.ml id.ml kind.ml list_2.ml rename_input.ml search_result.ml
+  shape.ml thing.ml thing_filter.ml thing_order.ml url.ml)
+ (deps schema.json)
+ (mode promote)
+ (action
+  (run %{exe:../../../gen/main.exe} --profile cloudflare schema.json .)))
