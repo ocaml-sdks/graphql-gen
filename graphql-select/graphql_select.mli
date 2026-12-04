@@ -1,20 +1,26 @@
-(** Typed GraphQL selections: queries as values, printed as documents and
-    decoded from responses.
+(** Typed GraphQL queries: build them from selections, print them as
+    documents, and decode the responses.
 
-    A selection ({!Selection.t}) says which fields to fetch from an object
-    of one GraphQL type and how to decode them. It is an applicative,
-    indexed by a phantom type naming the GraphQL type: selections combine
-    with [let+] and [and+], nest through object fields, and the root
-    selections ({!Query.t}, {!Mutation.t}) are complete operations: one
-    document ({!Query.request}), whose response {!Query.decode} reads.
-    Sending it is a transport's: [graphql-select-openapi]
-    ([Graphql_select_openapi]) makes it an openapi-runtime operation, so
-    that every runner (Lwt, Eio, Async, fetch), retry rule and pacing
-    applies.
+    A {b selection} says which fields to fetch from an object of one
+    GraphQL type, and how to turn them into an OCaml value. Its type,
+    [('a, 'k) Selection.t], records both: ['a] is the type of the value,
+    and ['k] is a {b phantom type}, a type without values that stands for
+    the GraphQL type. Selections on the same type combine with [let+] and
+    [and+], and a field that returns an object takes a selection on that
+    object's type. A selection on the root type [Query] is a whole query:
+    {!Query.request} prints it as one GraphQL document with its variables,
+    and {!Query.decode} reads the server's response into the selection's
+    value.
 
-    Code generated from a schema (one module per GraphQL type, one value
-    per field) builds selections with {!Field}; users combine them:
+    Each GraphQL type of an API needs an OCaml module with one value per
+    field, made with the functions of {!Field}. A generator is to write
+    these modules from the API's schema. It does not exist yet, so for now
+    they are written by hand. The repository's tests have a few of
+    GitHub's, in the library [github_graphql], and this example uses them:
     {[
+      open Github_graphql
+      open Selection
+
       let issue =
         let+ number = Issue.number
         and+ title = Issue.title
@@ -23,292 +29,437 @@
 
       let q : _ Query.t =
         Query.repository ~owner:"ocaml" ~name:"dune"
-          (Repository.issues ~first:50 ~states:[ `OPEN ] (Connection.nodes issue))
+          (Repository.issues ~first:50 ~states:[ `OPEN ]
+             (Connection.nodes issue))
     ]}
+    [issue] selects the number and title of an issue, and the names of its
+    first ten labels. [q] asks for the first 50 open issues of ocaml/dune,
+    with that selection on each, and gives a value of type
+    [(int64 * string * string list option) list option]. The options are
+    the fields that GitHub's schema lets be [null]: [repository] and
+    [labels].
 
-    {b Documents.} The printer merges the occurrences of a field with
-    equal arguments (and their sub-selections, recursively), except at the
-    mutation root. Occurrences that cannot be merged (other arguments, or
-    another type: GraphQL requires the fields sharing a response key to
-    have the same type, even in fragments on different types; or, for a
-    field with a sub-selection, other type conditions, so that each
-    fragment fetches only its own sub-selection) get aliases:
-    when a selection set has [n > 1] groups of occurrences of field [f],
-    in order of appearance, their response keys are [f_1] ... [f_n] (a
-    field alone keeps its name). Every argument is a variable, typed from
-    the schema, so that the document depends only on the shape of the
-    query (and on which arguments are equal). [__typename] is selected
-    where a type condition is used, and where a selection set would be
-    empty.
-
-    {b Decoding.} Each decoder reads the response key the printer gave
-    its field. A [null] that some error's path extends is that error's
-    (GraphQL reports an error at the failing field, and nulls its nearest
-    nullable ancestor): the selection fails with [`Field], not [None]. A
-    response without data fails as a whole ([`Rejected]).
-
-    This library has no I/O, depends only on jsont and ptime, and is not
-    specific to an API. *)
+    This library sends nothing. It has no I/O, depends only on jsont and
+    ptime, and nothing in it is specific to one API. The package
+    [graphql-select-openapi] sends queries with openapi-gen's runners: see
+    [Graphql_select_openapi]. *)
 
 (** {1 Responses}
 
-    GraphQL over HTTP: a request is [{"query", "variables",
-    "operationName"}] ({!Request}), its response [{"data", "errors"}]. *)
+    A GraphQL request is sent as a JSON object,
+    [{"query": ..., "variables": ..., "operationName": ...}], which
+    {!Request} builds. The server answers with
+    [{"data": ..., "errors": [...]}]: data, errors, or both when part of
+    the query failed. *)
 
+(** What a GraphQL server sends back. *)
 module Response : sig
   type location = { line : int; column : int }
+  (** A position in the document, by line and column. *)
+
   type path_item = Field of string | Index of int
+  (** A step in a {!type-path}: a member of an object, or an element of a
+      list, by its index. A field's value is the member named after its
+      {b response key}: the field's alias if the document gives it one,
+      else its name. *)
 
   type error = {
     message : string;
-    path : path_item list;  (** The field the error is about. *)
-    locations : location list;  (** In the query. *)
-    extensions : Jsont.json option;  (** As sent: [code], and whatever else. *)
+    path : path_item list;  (** The path of the value the error is about. *)
+    locations : location list;  (** Where the error is in the document. *)
+    extensions : Jsont.json option;
+        (** The error's [extensions] member, as the server sent it. It holds
+            the error's [code], when there is one, and whatever else the
+            server adds. *)
     type_ : string option;
-        (** A top-level [type], outside the specification: GitHub's
-            ([NOT_FOUND], [RATE_LIMITED]...). *)
+        (** The error's top-level [type] member. It is not in the GraphQL
+            specification, but GitHub puts its error codes there, such as
+            [NOT_FOUND] or [RATE_LIMITED]. *)
   }
+  (** An error that the server reports. A missing [message] reads as the
+      empty string, and a missing or [null] [path] or [locations] as the
+      empty list. *)
 
   val code : error -> string option
-  (** An error's machine-readable code: [extensions.code] (as the
-      specification suggests, and Apollo-compliant servers do: Linear's
-      [RATELIMITED], Shopify's [THROTTLED]), else [type] (GitHub's). What
-      the codes mean is each API's (a generated SDK classifies them). *)
+  (** [code e] is the machine-readable code of the error [e]: its
+      [extensions.code], as the GraphQL specification suggests and Linear
+      and Shopify send, or else its [type], as GitHub sends. What a code
+      means depends on the API, so this library does not interpret it:
+      the SDK of an API is to turn its codes into a type of its own. *)
 
   val pp_error : Format.formatter -> error -> unit
-  (** Its message, {!code} and path. *)
+  (** Prints an error: its message, then its code and its path, when it
+      has them. *)
 
   val error_jsont : error Jsont.t
+  (** The codec of an error. *)
 
   val errors_jsont : error list Jsont.t
-  (** The [errors] of a response (absent or [null]: none), whatever else it
-      has. *)
+  (** Decodes the [errors] member of a response and ignores the other
+      members. A response without [errors], or with [null], has none.
+      [Graphql_select_openapi.errors] uses it on the body of a response
+      that a runner rejected. *)
 
   type 'a reply = { data : 'a option; errors : error list }
-  (** A response: [data] ([None] if absent or [null]) and [errors] (a
-      partial result, if both). *)
+  (** A response: its [data], [None] when it is absent or [null], and its
+      [errors]. A reply with both is a {b partial result}: the parts of the
+      query that failed are [null] in [data], and [errors] says why. *)
 
   val reply_jsont : 'a Jsont.t -> 'a reply Jsont.t
+  (** [reply_jsont data] is the codec of a response whose [data] has the
+      codec [data]. *)
 
   type t = Jsont.json reply
+  (** A response whose data is left as JSON, as {!Query.decode} takes it. *)
 end
 
 type path = Response.path_item list
-(** A path in the response: response keys (aliases) and list indices. *)
+(** A path in the response, from its [data] down to a value: response
+    keys and list indices. *)
 
 type query
-(** The root type of queries. *)
+(** The phantom type of the root type [Query]. A selection on it is a
+    query: {!Query.t}. *)
 
 type mutation
-(** The root type of mutations. *)
+(** The phantom type of the root type [Mutation]. A selection on it is a
+    mutation: {!Mutation.t}. *)
 
 type (+'node, +'self) connection
-(** The phantom type of a Relay connection type with nodes of type
-    ['node]: [self] tells connection types with the same nodes apart
-    (generated code: [type issue_connection = (issue, [ `IssueConnection ])
-    connection]). *)
+(** The phantom type of a connection type. A {b connection} is how GraphQL
+    APIs that follow Relay's convention return a long list, one page at a
+    time: an object with the page's [nodes], and a [pageInfo] that says how
+    to request the next page. ['node] is the phantom type of the nodes.
+    Several connection types can have the same nodes, and ['self] tells
+    them apart. GitHub's connection of issues, for example, is
+    [type issue_connection = (issue, [ `IssueConnection ]) connection].
+    {!Connection} has the fields that all connection types share. *)
 
-(** {1 Errors} *)
+(** {1 Errors}
 
+    Decoding reads each field's value under the response key that the
+    printer gave the field. When a field fails, GraphQL reports an error
+    whose path leads to that field, and replaces with [null] the nearest
+    value above it that may be null. So when decoding reads a [null] and an
+    error's path starts with the path of that [null], the [null] comes from
+    that error: the selection fails with [`Field], and does not give
+    [None]. {!Selection.catch} turns such a failure into a value, so that
+    the rest of the query can still succeed. *)
+
+(** How a response fails to give a selection's value. *)
 module Error : sig
   type t =
     [ `Rejected of Response.error list
-      (** A response without data: the whole document failed (a parse or
-          validation error, [MAX_NODE_LIMIT_EXCEEDED]...). The paths of
-          these errors are not response paths (GitHub's validation errors
-          have paths in the document, [["query"; "repository"; "stars"]]). *)
+      (** The response has errors and no data: the server rejected the
+          whole document. That happens when it does not parse or
+          validate, or when it asks for too many nodes, as GitHub's
+          [MAX_NODE_LIMIT_EXCEEDED] says. The paths of these errors may not
+          be paths in the response: GitHub gives a validation error the path
+          of the field in the document, such as
+          [["query"; "repository"; "stars"]]. *)
     | `Field of path * Response.error list
-      (** [`Field (path, errors)]: a value the selection reads is [null] at
-          [path] because of [errors], at [path] or under it. Also the
-          errors of a response with data that no [null] the selection
-          reads explains, with path [[]]. *)
+      (** [`Field (path, errors)]: a value that the selection reads is
+          [null] at [path], because of [errors], whose paths are [path] or
+          lead below it. A response with data also fails this way when it
+          has errors that no such [null] explains, with the empty path. *)
     | `Null of path
-      (** [null] without an error, where the selection needs a value
-          ({!Selection.required}, or a non-null field). *)
+      (** A value that the selection needs is [null] at [path], and no
+          error explains it. The selection needs a value for a field that
+          the schema says is never [null], and where
+          {!Selection.required} asks for one. *)
     | `Decode of path * string
-      (** [`Decode (path, message)]: a value that does not decode, or a
-          missing response key. *) ]
-  (** How a response fails to give a selection's value. A polymorphic
-      variant, so that what sends documents extends it with its own
-      failures (no response, an error status...: [Graphql_select_openapi]'s
-      [`Failed]), in one flat type. *)
+      (** [`Decode (path, message)]: the value at [path] does not decode,
+          or its response key is missing, and [message] says why. A
+          response with neither data nor errors also fails this way, with
+          the empty path, and so does one whose data is not an object. *) ]
+  (** Why a response does not give a selection's value. It is a
+      polymorphic variant, so that what sends documents can add failures
+      of its own, such as no response or an error status, and keep one
+      flat type: [Graphql_select_openapi.failure] adds [`Failed]. *)
 
   val errors : t -> Response.error list
-  (** The GraphQL errors of a failure, if any (their codes:
-      {!Response.code}). *)
+  (** [errors e] is the GraphQL errors of the failure [e]: those of
+      [`Rejected] and [`Field], and none for the others.
+      {!Response.code} gives their codes. *)
 
   val pp : Format.formatter -> t -> unit
+  (** Prints a failure, with its path and its errors. *)
 end
 
 (** {1 Selections} *)
 
+(** Selections, and how to combine them. *)
 module Selection : sig
   type (+'a, +'k) t
-  (** Fetches and decodes an ['a] from an object of GraphQL type ['k]. *)
+  (** [('a, 'k) t] fetches fields of an object of GraphQL type ['k], and
+      decodes them to a value of type ['a]. A selection is an ordinary
+      value: build it once and use it in as many queries as needed. *)
 
   val pure : 'a -> ('a, 'k) t
-  (** Selects nothing. *)
+  (** [pure x] selects no field and gives [x]. *)
 
   val map : ('a -> 'b) -> ('a, 'k) t -> ('b, 'k) t
+  (** [map f s] selects what [s] does, and gives [f] of its value. *)
+
   val both : ('a, 'k) t -> ('b, 'k) t -> ('a * 'b, 'k) t
+  (** [both a b] selects the fields of [a] and those of [b] on the same
+      object, and gives both values. *)
+
   val ( let+ ) : ('a, 'k) t -> ('a -> 'b) -> ('b, 'k) t
+  (** [let+ x = s in e] is [map (fun x -> e) s]. *)
+
   val ( and+ ) : ('a, 'k) t -> ('b, 'k) t -> ('a * 'b, 'k) t
+  (** [and+] is {!both}: [let+ x = a and+ y = b in e] selects the fields
+      of [a] and [b] together. *)
 
   val list : ('a, 'k) t list -> ('a list, 'k) t
-  (** All of them, in order. *)
+  (** [list l] selects the fields of every selection of [l], and gives
+      their values in order. It combines a number of selections known only
+      at run time, such as one per issue number. *)
 
   val required : ('a option, 'k) t -> ('a, 'k) t
-  (** A [null] fails decoding ([`Null]), at the field's path when
-      the selection is a field (or a field mapped). *)
+  (** [required s] is [s] without the option: a [null] fails decoding with
+      [`Null], unless an error explains it, which gives [`Field]. The
+      failure's path is that of the field when [s] is a field, even after
+      {!map}, and that of the object otherwise. *)
 
   val catch : ('a, 'k) t -> (('a, Error.t) result, 'k) t
-  (** The failure of a part of the result, rather than of the whole
-      query: e.g. a repository that does not exist ([`Field], with
-      GitHub's code [NOT_FOUND]) among others that do. *)
+  (** [catch s] gives the failure of [s] as a value, so that the rest of
+      the query still succeeds. For example, among repositories fetched
+      together, one that does not exist gives an [Error (`Field _)] with
+      GitHub's code [NOT_FOUND], and the others give their values. *)
 
   val typename : (string, 'k) t
-  (** [__typename]. *)
+  (** Selects [__typename]: the name of the object's GraphQL type. *)
 end
 
 (** {1 Values} *)
 
-(** Codecs of the scalars that OCaml's [int] and [string] do not suit,
-    for generated code: integers as [int64] ([int] holds 31 bits with
-    wasm_of_ocaml), dates and times as Ptime values. *)
+(** Codecs of the GraphQL scalars that OCaml's [int] and [string] do not
+    suit, for the modules of an API's types. Integers are [int64], since
+    an [int] has only 31 bits with wasm_of_ocaml. Dates and times are Ptime
+    values. *)
 module Scalar : sig
   val int : int64 Jsont.t
-  (** [Int]: a JSON number, or a decimal string, integral (a fraction fails
-      decoding; beyond 2{^53}, a JSON number decodes to the nearest
-      float's value, as jsont reads numbers as floats). Encoded as a JSON
-      number. *)
+  (** The [Int] scalar. It decodes a JSON number, or a string that holds a
+      decimal integer, and fails on a number with a fraction. Beyond
+      2{^53}, a JSON number decodes to the value of the nearest float,
+      since jsont reads numbers as floats. It encodes a JSON number, or a
+      decimal string beyond 2{^53}, as jsont's [int64] codec does. *)
 
   val big_int : int64 Jsont.t
-  (** [BigInt] (GitHub's: integers beyond 32 bits, sent as strings): read
-      as {!int}, encoded as a decimal string. *)
+  (** GitHub's [BigInt] scalar, for integers beyond 32 bits, which GitHub
+      sends as strings. It decodes as {!int} does, and encodes a decimal
+      string. *)
 
   val date_time : Ptime.t Jsont.t
-  (** [DateTime] (GitHub's: ISO 8601, in UTC: [2026-12-02T10:15:40Z]), and
-      GitHub's [PreciseDateTime] (with milliseconds) and [GitTimestamp]
-      (with the commit's UTC offset, which the value does not keep): an
-      RFC 3339 date-time, any UTC offset, 0 to 9 fractional digits, [t],
-      [z] or a space accepted; without an offset, UTC. Encoded in UTC with
-      [Z], with the fractional digits needed. *)
+  (** The [DateTime] scalar, an ISO 8601 date and time, such as GitHub's
+      [2026-12-02T10:15:40Z], in UTC. It also suits GitHub's
+      [PreciseDateTime], which has milliseconds, and [GitTimestamp], which
+      has the commit's UTC offset. The value does not keep that offset.
+
+      It decodes an RFC 3339 date and time, with any UTC offset and any
+      number of fractional digits, and also accepts [t], [z] and a space
+      where RFC 3339 has [T] and [Z]. A time without an offset is in UTC.
+      It encodes the time in UTC, with [Z] and as many fractional digits
+      as needed, nine at most. *)
 
   val date : Ptime.date Jsont.t
-  (** [Date]: [YYYY-MM-DD], a valid date. *)
+  (** The [Date] scalar: [YYYY-MM-DD], which must be a valid date. *)
 end
 
-(** Identifiers ([ID]), with the phantom type of the object they identify
-    ([issue Id.t]). Arguments accept any [_ Id.t], since the schema types
-    them all as [ID]. *)
+(** Identifiers: the [ID] scalar. The phantom type of an identifier says
+    which kind of object it identifies, so an issue's [id] field gives an
+    [issue Id.t]. Arguments take any [_ Id.t], since the schema gives them
+    the type [ID] whatever the object. *)
 module Id : sig
   type +'k t = private string
+  (** An identifier of an object of type ['k]. It is a private string, so
+      [(id :> string)] gives the string. *)
 
   val of_string : string -> 'k t
+  (** An identifier from its string, such as one that was saved. Nothing
+      checks that it identifies a ['k]. *)
+
   val to_string : 'k t -> string
+  (** The identifier's string. *)
+
   val jsont : 'k t Jsont.t
+  (** The codec of identifiers: JSON strings. *)
+
   val equal : 'k t -> 'k t -> bool
+  (** Whether two identifiers are the same string. *)
+
   val compare : 'k t -> 'k t -> int
+  (** Compares identifiers as strings. *)
+
   val pp : Format.formatter -> 'k t -> unit
+  (** Prints the identifier's string. *)
 end
 
-(** Relay connections: [{ nodes pageInfo { hasNextPage endCursor } }].
-    Connection types' other fields ([totalCount], [edges]) are theirs. *)
+(** The fields that every connection type has: [nodes], and [pageInfo]
+    with [hasNextPage] and [endCursor]. A connection type's other fields,
+    such as [totalCount] or [edges], belong to its own module. *)
 module Connection : sig
   type page_info = { has_next_page : bool; end_cursor : string option }
+  (** Where a page ends. [has_next_page] says whether more nodes follow,
+      and [end_cursor] is the cursor to pass as the [after] argument to
+      get the next page. *)
 
   val nodes : ('a, 'n) Selection.t -> ('a list, ('n, 'c) connection) Selection.t
-  (** The nodes, with the same selection each. [null] nodes (and a [null]
-      list) are left out, unless an error is about them. *)
+  (** [nodes sel] selects the page's nodes, with [sel] on each. A [null]
+      node is left out, and a [null] list gives the empty list, unless an
+      error explains the [null]. *)
 
   val page_info : (page_info, ('n, 'c) connection) Selection.t
-  (** [pageInfo { hasNextPage endCursor }]: the next page's [after]
-      argument is [end_cursor]. *)
+  (** Selects [pageInfo { hasNextPage endCursor }]. *)
 
-  (** For documents written by hand, decoded with codecs. *)
+  (** {2 Codecs for documents written by hand} *)
 
   val page_info_jsont : page_info Jsont.t
+  (** The codec of a [pageInfo] object. A missing [hasNextPage] reads as
+      [false], and a missing or [null] [endCursor] as [None]. *)
 
   val jsont : 'a Jsont.t -> ('a list * page_info) Jsont.t
-  (** [{ nodes { ... } pageInfo { hasNextPage endCursor } }]; [null] nodes
-      are left out. *)
+  (** [jsont node] decodes a connection whose document selects
+      [{ nodes { ... } pageInfo { hasNextPage endCursor } }], with [node]
+      the codec of a node. It gives the nodes and the page's
+      {!type-page_info}. [null] nodes are left out, missing [nodes] give
+      the empty list, and a missing [pageInfo] says there is no next
+      page. *)
 end
 
-(** Input objects, built by generated [make] functions with optional
-    arguments: an omitted argument is an absent field. A nullable field
-    can be set to [null] explicitly (generated [clear_<field>]), for
-    mutations that erase a value that way. *)
+(** The values of arguments whose type is an input object. The module of
+    an input object type has a [make] function with one argument per
+    field, optional for the fields that may be omitted, and an omitted
+    argument leaves the field out. Setting a field to [null] is not the
+    same as leaving it out, and some mutations erase a value that way. So
+    the module also has a function [clear_<field>] for each field that may
+    be [null], which sets it to [null]:
+    [Add_star_input.(make ~starrable_id () |> clear_client_mutation_id)]. *)
 module Input : sig
   type +'k t
+  (** An input object of type ['k], a phantom type. *)
 
   type field
-  (** A field, or none. *)
+  (** A field of an input object, or none. *)
 
   val field : string -> 'a Jsont.t -> 'a -> field
-  (** [field name codec v]: a field set to [v]. Raises [Invalid_argument]
-      if [v] cannot be encoded. *)
+  (** [field name codec v] is the field [name], set to [v] encoded with
+      [codec]. Raises [Invalid_argument] if [codec] cannot encode [v]. *)
 
   val opt : string -> 'a Jsont.t -> 'a option -> field
-  (** A field set to [v], or absent. *)
+  (** [opt name codec v] is as {!val-field} with the value of [v], or no
+      field if [v] is [None]. *)
 
   val make : field list -> 'k t
+  (** [make fields] is the input object with the given fields. *)
 
   val clear : string -> 'k t -> 'k t
-  (** [clear name t]: [t] with field [name] set to [null]. *)
+  (** [clear name t] is [t] with the field [name] set to [null], whatever
+      its value was. *)
 
   val jsont : 'k t Jsont.t
-  (** Encodes only. *)
+  (** Encodes an input object, for {!Field.val-arg}. It does not decode. *)
 end
 
-(** {1 Operations} *)
+(** {1 Queries and mutations}
+
+    A query is a selection on the root type [Query]. Combining queries
+    with [and+] gives one query, and so one document and one request.
+    This is how a selection becomes a document:
+
+    - Two occurrences of a field with equal arguments are {b merged}: the
+      document asks for the field once, with the sub-selections of both,
+      merged in turn. Fields are never merged at the root of a mutation.
+    - Occurrences that cannot be merged get {b aliases}, as two
+      repositories with other names do: [repository_1], [repository_2],
+      and so on, numbered in their order of appearance within their
+      selection set, and skipping names that other fields already use. A
+      field that appears once keeps its name. Occurrences with other
+      arguments cannot be merged, and neither can occurrences with other
+      types: GraphQL requires the fields that share a response key to have
+      the same type, even in fragments on different types. A field with a
+      sub-selection that appears under two type conditions is not merged
+      either, so that each fragment fetches only its own sub-selection.
+    - Every argument is a {b variable}, named after the argument and typed
+      as the schema says: [$first], then [$first_2] if the name is taken.
+      So nothing needs escaping, and the document depends only on the
+      shape of the query and on which arguments are equal, not on their
+      values.
+    - [__typename] is selected wherever a type condition is, to tell which
+      applies, and in a selection set that would be empty otherwise,
+      since GraphQL does not allow empty ones. *)
 
 (** A GraphQL request: a document and its variables. *)
 module Request : sig
   type t = { query : string; variables : (string * Jsont.json) list; operation_name : string option }
+  (** The document [query], the values of its [variables] by name, and the
+      name of the operation to run, if the request gives one. *)
 
   val to_json : t -> Jsont.json
-  (** [{"query", "variables", "operationName"}]. *)
+  (** The request's JSON body:
+      [{"query": ..., "variables": ..., "operationName": ...}].
+      [variables] is left out when there are none, and [operationName]
+      when there is no operation name. *)
 
   val is_mutation : string -> bool
-  (** Whether a document is a mutation (begins with [mutation], after
-      blanks and comments). *)
+  (** [is_mutation doc] is whether the document [doc] starts with
+      [mutation], after blanks, commas and comments. A document that starts
+      with anything else, such as a fragment, counts as a query.
+      [Graphql_select_openapi.op] uses it to tell whether a request may be
+      sent again. *)
 end
 
-(** The queries' root: a query is a selection on {!query}. Combining
-    queries with [and+] gives one query, one request. *)
+(** Queries: selections on {!query}. *)
 module Query : sig
   type 'a t = ('a, query) Selection.t
+  (** A query that gives a value of type ['a]. *)
 
   val request : ?compact:bool -> ?operation_name:string -> 'a t -> Request.t
-  (** The document and its variables. The document is indented, one
-      field a line; with [compact] (default [false]), on one line, without
-      blanks but the spaces that separate names. *)
+  (** [request q] is the document of the query [q], with its variables.
+      The document is indented, with one field per line. With
+      [~compact:true], it is on one line, with no blanks but the spaces
+      between names. [operation_name] names the operation in the document
+      and in the request. *)
 
   val decode : 'a t -> Response.t -> ('a, Error.t) result
-  (** The result of a response to {!request}. *)
+  (** [decode q r] is the value of the query [q] read from the response [r]
+      to [request q], or why there is none. *)
 
   val prepare : ?compact:bool -> ?operation_name:string -> 'a t -> Request.t * (Response.t -> ('a, Error.t) result)
-  (** {!request} and {!decode}, the document printed once (for
-      transports). *)
+  (** [prepare q] is [request q] and [decode q], with the document printed
+      once rather than twice. It is for what sends queries, such as
+      [Graphql_select_openapi.Query.op]. *)
 end
 
-(** The mutations' root, as {!Query}, except that fields are never merged
-    (two identical mutations are two aliased fields, run in order). A
-    mutation is not to be sent again after a failure that it may have
-    survived (a timeout). *)
+(** Mutations: selections on {!mutation}. They work as queries do, except
+    that the fields at the root are never merged. GraphQL runs them one
+    after the other, in the order of the document, so two identical
+    mutations are two aliased fields, which run twice. A mutation must not
+    be sent again after a failure that it may have survived, such as a
+    timeout: [Graphql_select_openapi.Mutation.op] tells the runners so. *)
 module Mutation : sig
   type 'a t = ('a, mutation) Selection.t
+  (** A mutation that gives a value of type ['a]. *)
 
   val request : ?compact:bool -> ?operation_name:string -> 'a t -> Request.t
+  (** As {!Query.request}. *)
+
   val decode : 'a t -> Response.t -> ('a, Error.t) result
+  (** As {!Query.decode}. *)
 
   val prepare :
     ?compact:bool -> ?operation_name:string -> 'a t -> Request.t * (Response.t -> ('a, Error.t) result)
+  (** As {!Query.prepare}. *)
 end
 
-(** {1 For generated code}
+(** {1 Defining fields}
 
-    What modules generated from a schema use to define fields:
+    The modules of an API's types define their fields with these
+    functions. A generator is to write the modules from the API's schema,
+    and for now they are written by hand. These are two fields of GitHub's
+    [Repository] type, in the style of the test modules:
     {[
       (* Repository.name: String! *)
       let name : (string, Types.repository) Selection.t =
@@ -321,50 +472,73 @@ end
             [ Field.opt "first" "Int" Jsont.int first;
               Field.opt "states" "[IssueState!]" (Jsont.list Issue_state.jsont) states ]
           sel
-    ]} *)
+    ]}
+    [Types.repository] is the phantom type of [Repository], and
+    [Issue_state.jsont] the codec of the enum [IssueState]. *)
+
+(** Fields, their arguments, and type conditions. *)
 module Field : sig
   type ('a, 'b) typ
-  (** A field's type, given its named type: how a value of the named type
-      (['a]) is wrapped (['b]). *)
+  (** The type of a field, such as [String!] or [[Label]]. ['a] is the
+      OCaml type of its named type, and ['b] the type of the field's value,
+      with an option for each level that may be [null] and a list for each
+      list. *)
 
   val named : ('a, 'a option) typ
-  (** [T]. *)
+  (** A named type that may be [null], [T]: an option. *)
 
   val non_null : ('a, 'b option) typ -> ('a, 'b) typ
-  (** [T!], [[T]!]... *)
+  (** [non_null t] is [t!], which is never [null]: the value without the
+      option. A [null] fails decoding with [`Null], unless an error
+      explains it. For example, [Field.(non_null (list (non_null named)))]
+      is [[T!]!]. *)
 
   val list : ('a, 'b) typ -> ('a, 'b list option) typ
-  (** [[T]]... *)
+  (** [list t] is [[t]], a list that may be [null]. *)
 
   type arg
+  (** An argument of a field, or none. *)
 
   val arg : string -> string -> 'a Jsont.t -> 'a -> arg
-  (** [arg name type codec v]: argument [name] of GraphQL type [type]
-      (["String!"], ["[IssueState!]"]), set to [v] (a variable of that
-      type). Raises [Invalid_argument] if [v] cannot be encoded. *)
+  (** [arg name type codec v] is the argument [name], of GraphQL type
+      [type], such as ["String!"] or ["[IssueState!]"], set to [v] encoded
+      with [codec]. The document passes [v] as a variable of that type.
+      Raises [Invalid_argument] if [codec] cannot encode [v]. *)
 
   val opt : string -> string -> 'a Jsont.t -> 'a option -> arg
-  (** An optional argument: omitted if [None]. *)
+  (** [opt name type codec v] is as {!val-arg} with the value of [v], or no
+      argument if [v] is [None]. *)
 
   val scalar : ?args:arg list -> string -> string -> ('a, 'b) typ -> 'a Jsont.t -> ('b, 'k) Selection.t
-  (** [scalar name type typ codec]: a field of a scalar or enum type
-      named [type], decoded with [codec]. *)
+  (** [scalar name type typ codec] is the field [name], whose named type
+      [type] is a scalar or an enum, decoded with [codec]. [typ] says how
+      the field's type wraps the named type, and [args] are the field's
+      arguments. The type is not printed: it tells which occurrences of
+      the field may be merged. *)
 
   val obj : ?args:arg list -> string -> string -> ('a, 'b) typ -> ('a, 'm) Selection.t -> ('b, 'k) Selection.t
-  (** [obj name type typ sel]: a field of an object, interface or union
-      type named [type], with selection [sel] on it. *)
+  (** [obj name type typ sel] is the field [name], whose named type [type]
+      is an object, an interface or a union, with the selection [sel] on
+      it. The rest is as for {!scalar}. *)
 
   val on : string -> string list -> ('a, 'm) Selection.t -> ('a option, 'k) Selection.t
-  (** [on type possible sel]: a type condition, [... on type { sel }]:
-      [sel] if the object's [__typename] is in [possible] (the object
-      types that are [type], or implement it), else [None]. *)
+  (** [on type possible sel] is the type condition
+      [... on type { sel }]. It gives the value of [sel] when the object's
+      [__typename] is one of [possible], the object types that are [type]
+      or implement it, and [None] otherwise. The modules of interfaces and
+      unions use it for their [on_<type>] functions. *)
 
   type ('a, 'k) case
+  (** A case of {!cases}. *)
 
   val case : string -> string list -> ('a, 'm) Selection.t -> ('a, 'k) case
-  (** As {!on}. *)
+  (** [case type possible sel] is the case of the objects of type [type],
+      as for {!on}. *)
 
   val cases : ('a, 'k) case option list -> other:(string -> 'a) -> ('a, 'k) Selection.t
-  (** The first case whose type the object has, or [other] of its
-      [__typename]. *)
+  (** [cases l ~other] gives, for an object, the value of the first case
+      of [l] whose [possible] types include the object's [__typename], or
+      else [other] applied to the [__typename]. [None] items are ignored,
+      so the module of a union can take one optional argument per member.
+      [other] covers the members that the server adds later. *)
 end
