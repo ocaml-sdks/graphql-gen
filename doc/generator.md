@@ -34,6 +34,44 @@ The repository's tests do this with a small part of GitHub's schema, in
 promotes its output, so the generated files are committed and a release
 build does not need the generator.
 
+## Only some types
+
+A program rarely needs all of a schema's types. Cloudflare's has over
+two thousand, and a program that reads a Worker's invocations and a
+zone's traffic uses about thirty of them. Given a **keep list**,
+`--keep`, the generator writes only those:
+
+<!-- $MDX skip -->
+```sh
+graphql-gen --profile cloudflare --keep cloudflare.keep schema.json cloudflare/
+```
+
+The list names one type per line, followed by the fields to keep; a `#`
+starts a comment:
+
+<!-- $MDX skip -->
+```
+# An account's Workers and a zone's daily traffic.
+Query viewer cost
+viewer accounts zones budget
+account accountTag workersInvocationsAdaptive
+zone zoneTag httpRequests1dGroups
+```
+
+A type that the list names keeps the fields it names, or all of them if
+it names none. The generator then follows the fields kept, their
+arguments and the fields of input objects, from the root of queries and
+from each type that the list names, and writes every type it reaches
+with all its fields. Here, `workersInvocationsAdaptive` brings in its
+filter, its `orderBy` enum and the types of its `sum` and `dimensions`.
+The root of mutations is written only if the list names it, or
+something reaches it.
+
+A union's or an interface's other types are not followed: the union
+then has an `on_<type>` function only for the types written. A type or
+a field that the schema does not have is an error, so the list stays in
+step with the schema.
+
 ## Profiles
 
 APIs differ in their custom scalars. A **profile** says which OCaml type
@@ -132,29 +170,35 @@ of `Graphql_select.Query`.
 ## Sizes
 
 The modules of a whole schema are many, and compiling them takes a
-while. These are the numbers for GitHub's schema and Cloudflare's
-Analytics schema, natively, on an 8-core machine:
+while. These are the numbers for GitHub's schema, Cloudflare's Analytics
+schema, and the part of Cloudflare's that the keep list above names,
+natively, on an 8-core machine:
 
-| | GitHub | Cloudflare |
-|---|---|---|
-| Types in the schema | 1,882 | 2,274 |
-| Modules written | 1,866 | 2,262 |
-| Lines of OCaml | 78,600 | 354,000 |
-| Generation | 0.5 s | 1.9 s |
-| Build, bytecode and native | 2 min 52 s (9 min 25 s of CPU) | 5 min 21 s (22 min 31 s of CPU) |
-| Installed size | 56 MiB | 282 MiB |
-| A program's growth, natively | +0.6 MB | +6.9 MB |
-| With js\_of\_ocaml | +34 KB | +955 KB |
-| With wasm\_of\_ocaml | +48 KB | +1.3 MB |
+| | GitHub | Cloudflare | Cloudflare, kept part |
+|---|---|---|---|
+| Modules written | 1,866 | 2,262 | 36 |
+| Lines of OCaml | 78,600 | 354,000 | 2,700 |
+| Generation | 0.5 s | 1.9 s | 0.4 s |
+| Build, bytecode and native | 2 min 52 s (9 min 25 s of CPU) | 5 min 21 s (22 min 31 s of CPU) | 0.7 s |
+| Installed size | 56 MiB | 282 MiB | 1.8 MiB |
+| A program's growth, natively | +0.6 MB | +5.8 MB | +0.4 MB |
+| With js\_of\_ocaml | +4 KB | +31 KB | +31 KB |
+| With wasm\_of\_ocaml | +4 KB | +58 KB | +58 KB |
 
 The last three rows compare a small program that builds a query and
 decodes a response with one that uses graphql-select alone: a GitHub
-query on a repository's issues and labels, and Cloudflare's query of a
-zone's daily traffic and of an account's Workers. Each program links
-the modules of the types it uses, and of the enums that their fields'
-arguments take. Cloudflare's `Account` and `Zone` types each have
-hundreds of fields, one per dataset, each with an `orderBy` enum of its
-own, so its program links far more.
+query of a repository's issues' titles, and Cloudflare's query of the
+requests that an account's Workers served each day.
+
+A native program links every module that it uses whole, with all its
+fields. Cloudflare's `Account` type has hundreds of them, one per
+dataset, each with filter and `orderBy` types of its own, so a program
+that uses one of them links them all. Only a keep list avoids that.
+
+js\_of\_ocaml and wasm\_of\_ocaml go further, and leave out the values
+that the program does not use. The generated code is written so that
+they can: a field without arguments is a value whose construction only
+allocates, and an enum's codec is built the first time it is used.
 
 ## Not done yet
 
@@ -165,6 +209,3 @@ own, so its program links far more.
   place for one on a variant's case or a function's argument.
 - **Fragments on interfaces**: `on_<type>` exists only for object types,
   not for an interface that another one implements.
-- **A subset of the schema**: the generator writes every type. A mode
-  that writes only the types that some fields reach would cut the build
-  time for programs that need a few of them.

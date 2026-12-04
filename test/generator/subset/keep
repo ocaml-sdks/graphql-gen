@@ -1,0 +1,4 @@
+# The part of constructs/schema.json that a program searching things and
+# counting them uses: the root of queries keeps three fields, and Thing two.
+Root search count shape
+Thing id name

@@ -579,16 +579,27 @@ is mostly compile time, and so it is here:
 | Modules written | 1,866 | 2,262 |
 | Build, bytecode and native, 8 cores | 2 min 52 s | 5 min 21 s |
 | Installed size | 56 MiB | 282 MiB |
-| A program's growth: native, js, wasm | +0.6 MB, +34 KB, +48 KB | +6.9 MB, +955 KB, +1.3 MB |
+| A program's growth: native, js, wasm | +0.6 MB, +4 KB, +4 KB | +5.8 MB, +31 KB, +58 KB |
 
-A program links only what it uses, but a type with many fields brings
-in the enums of all their arguments: Cloudflare's `Account` has hundreds
-of datasets, each with its own `orderBy` enum. Writing those codecs
-where the field uses them, or one module per field of such types, would
-cut that.
+A native program links whole the modules it uses, and a type with many
+fields brings in the types of all their arguments: Cloudflare's
+`Account` has hundreds of datasets, each with its own filter and
+`orderBy` enum. js\_of\_ocaml and wasm\_of\_ocaml leave out the values
+that a program does not use, provided that building them has no
+effect. Two things in the generated code made them keep almost all of
+them, and Cloudflare's programs grew by 762 KB in JavaScript and 1 MB in
+WebAssembly: each enum's codec, a call to `Jsont.map`, and each field,
+whose construction computed its arguments and its type's name. An
+enum's codec is now `Jsont.rec' (lazy ...)`, built on first use, and a
+field keeps its arguments and its type as given, for `resolve` to
+render. The first change took Cloudflare's program from +762 KB to
++32 KB of JavaScript, and the second GitHub's from +14 KB to +4 KB.
 
-The fallback, if installation is too slow, is a generator mode that
-emits only the types that a given set of fields reaches.
+The generator's `--keep` mode writes only the types that a list of
+types and fields reaches. With the account's Workers and a zone's
+daily traffic, that is 36 modules for Cloudflare, which build in under
+a second, install in 1.8 MiB, and make the native program grow by
+0.4 MB.
 
 ### Where it lives
 

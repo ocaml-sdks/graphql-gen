@@ -1,0 +1,15 @@
+(** The union [SearchResult].
+
+A thing or a list. *)
+
+open Graphql_select
+
+type t = Types.search_result
+
+(** [on_thing sel] is [sel] on the objects of type [Thing], and [None] on the others. *)
+let on_thing (sel : ('a, Types.thing) Selection.t) : ('a option, t) Selection.t = Field.on "Thing" [ "Thing" ] sel
+
+(** [cases ~other ()] gives, for each object, the value of the case of its type, or [other] of its [__typename] for the types without a case, such as those added to the union since. *)
+let cases ?(thing : ('a, Types.thing) Selection.t option) ~(other : string -> 'a) () : ('a, t) Selection.t =
+  Field.cases ~other
+    [ Option.map (Field.case "Thing" [ "Thing" ]) thing ]

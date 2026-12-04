@@ -2,7 +2,7 @@
 (library
  (name graphql_gen)
  (public_name graphql-gen)
- (modules introspection profile emit)
+ (modules introspection subset profile emit)
  (libraries openapi-gen yojson))
 
 (executable
