@@ -1,0 +1,8 @@
+; README.md's OCaml examples, type-checked by `dune test` in the dev
+; profile only (they use libraries of several packages, and mdx). They
+; only define functions: no request is sent.
+(mdx
+ (files README.md)
+ (enabled_if (= %{profile} dev))
+ (libraries graphql-select graphql-select-openapi github_graphql openapi-runtime openapi-runtime.runner
+  openapi-lwt openapi-lwt-curl lwt jsont))

@@ -8,9 +8,9 @@ maintainer: ["Jérôme Vouillon <jerome.vouillon@gmail.com>"]
 authors: ["Jérôme Vouillon"]
 license: "ISC"
 tags: ["graphql" "json"]
-homepage: "https://github.com/ocaml-sdks/openapi-gen"
-doc: "https://ocaml-sdks.github.io/openapi-gen/"
-bug-reports: "https://github.com/ocaml-sdks/openapi-gen/issues"
+homepage: "https://github.com/ocaml-sdks/graphql-gen"
+doc: "https://ocaml-sdks.github.io/graphql-gen/"
+bug-reports: "https://github.com/ocaml-sdks/graphql-gen/issues"
 depends: [
   "ocaml" {>= "4.14"}
   "dune" {>= "3.18"}
@@ -33,5 +33,5 @@ build: [
     "@doc" {with-doc}
   ]
 ]
-dev-repo: "git+https://github.com/ocaml-sdks/openapi-gen.git"
+dev-repo: "git+https://github.com/ocaml-sdks/graphql-gen.git"
 x-maintenance-intent: ["(latest)"]
