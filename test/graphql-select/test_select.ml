@@ -125,3 +125,41 @@ let () =
       {|{"message":"m","extensions":{"code":42,"cost":1}}|};
       {|{"message":"m"}|};
     ]
+
+(* A required type condition that does not hold is a decoding failure at
+   the object, not a null. *)
+let () =
+  print_endline "required type condition:";
+  let q = repository ~owner:"ocaml" ~name:"dune" (issues ~first:1 (item (Selection.required (Field.on "PullRequest" [ "PullRequest" ] pr_state)))) in
+  let r = Query.request q in
+  print_string r.query;
+  List.iter
+    (fun body ->
+      match Jsont_bytesrw.decode_string (Response.reply_jsont Jsont.json) body with
+      | Error e -> print_endline ("cannot parse: " ^ e)
+      | Ok reply -> (
+          match Query.decode q reply with
+          | Ok l -> Printf.printf "  ok: %d item(s)\n" (List.length (Option.value l ~default:[]))
+          | Error e -> Format.printf "  error: %a@." pp_error_t e))
+    [
+      {|{"data":{"repository":{"issues":{"nodes":[{"item":{"__typename":"PullRequest","state":"MERGED"}}]}}}}|};
+      {|{"data":{"repository":{"issues":{"nodes":[{"item":{"__typename":"Issue"}}]}}}}|};
+    ]
+
+(* Whether a document has a mutation, wherever its operation is. *)
+let () =
+  print_endline "is_mutation:";
+  List.iter
+    (fun d -> Printf.printf "  %-60S %b\n" d (Request.is_mutation d))
+    [
+      "{ viewer { login } }";
+      "query Q { viewer { login } }";
+      "  # a comment\n mutation M { addStar { x } }";
+      "fragment F on User { login } mutation M($i: AddStarInput!) { addStar(input: $i) { ...F } }";
+      "fragment F on User { name(arg: \"}\") } query Q { viewer { ...F } }";
+      "fragment F on User { bio(arg: \"\"\"a } b\"\"\") } mutation { x }";
+      "query A { a } mutation B { b }";
+      "subscription S { s }";
+      "mutationX { a }";
+      "query Q { unbalanced";
+    ]

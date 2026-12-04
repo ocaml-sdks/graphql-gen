@@ -221,7 +221,9 @@ module Selection : sig
   (** [required s] is [s] without the option: a [null] fails decoding with
       [`Null], unless an error explains it, which gives [`Field]. The
       failure's path is that of the field when [s] is a field, even after
-      {!map}, and that of the object otherwise. *)
+      {!map}, and that of the object otherwise. When [s] is a type
+      condition, made by {!Field.on}, that the object does not meet, the
+      failure is [`Decode] at the object, since nothing there is null. *)
 
   val catch : ('a, 'k) t -> (('a, Error.t) result, 'k) t
   (** [catch s] gives the failure of [s] as a value, so that the rest of
@@ -404,11 +406,12 @@ module Request : sig
       when there is no operation name. *)
 
   val is_mutation : string -> bool
-  (** [is_mutation doc] is whether the document [doc] starts with
-      [mutation], after blanks, commas and comments. A document that starts
-      with anything else, such as a fragment, counts as a query.
-      [Graphql_select_openapi.op] uses it to tell whether a request may be
-      sent again. *)
+  (** [is_mutation doc] is whether an operation of the document [doc] is
+      a mutation. Fragment definitions before or between operations are
+      skipped. A document that cannot be read, such as one with unbalanced
+      braces, counts as a mutation, the safe answer: a mutation is not sent
+      again after a failure. [Graphql_select_openapi.op] uses it to tell
+      whether a request may be sent again. *)
 end
 
 (** Queries: selections on {!query}. *)
