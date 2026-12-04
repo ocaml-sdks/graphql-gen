@@ -63,8 +63,8 @@ val op :
       [https://HOST/api].
     - [idempotent] says whether the runners may send the request again
       after a failure that it may have survived, such as a timeout. By
-      default, the request is idempotent unless the document starts with
-      [mutation], as {!Graphql_select.Request.is_mutation} tells.
+      default, the request is idempotent unless the document has a
+      mutation, as {!Graphql_select.Request.is_mutation} tells.
 
     A GraphQL server answers with data, errors or both, and with status
     200 even when there are errors. When the response has data, the
@@ -75,8 +75,8 @@ val op :
     report an [Openapi_runner.Unexpected] error with status 200, whose
     body {!val-errors} decodes. The errors then go through the API's retry
     rules, so that {!classify} can recognise a rate limit among them. A
-    response with neither data nor errors gives a reply with no data and
-    no errors. *)
+    response with neither data nor errors is not a GraphQL response, and
+    the operation fails with [Openapi_runner.Unexpected]. *)
 
 val var : 'a Jsont.t -> 'a -> Jsont.json
 (** [var codec v] is the value of a variable, [v] encoded with [codec], for
@@ -84,8 +84,8 @@ val var : 'a Jsont.t -> 'a -> Jsont.json
 
 val data : 'a Graphql_select.Response.reply -> ('a, Graphql_select.Response.error list) result
 (** [data r] is the data of the reply [r] when it has data and no errors,
-    and [Error errors] otherwise. A reply with neither data nor errors
-    gives [Error []]. *)
+    and [Error errors] otherwise. An operation never gives a reply with
+    neither data nor errors. *)
 
 val errors : Openapi_runner.error -> Graphql_select.Response.error list
 (** [errors e] is the GraphQL errors of a failed operation, when the
@@ -148,8 +148,10 @@ type failure = [ Graphql_select.Error.t | `Failed of Openapi_runner.error ]
 val failure : Openapi_runner.error -> failure
 (** [failure e] is the failure for the runner's error [e]: [`Rejected]
     when [e] is an [Openapi_runner.Unexpected] error whose body has
-    GraphQL errors, whatever its status, and [`Failed e] otherwise, rate
-    limits included. *)
+    GraphQL errors and whose status is below 500, and [`Failed e]
+    otherwise, rate limits included. A server error is a failed request
+    even when its body has GraphQL errors: GitHub, for one, answers 502
+    with errors when a query takes more than 10 seconds. *)
 
 val failure_errors : failure -> Graphql_select.Response.error list
 (** [failure_errors f] is the GraphQL errors of the failure [f], if any:
@@ -239,7 +241,6 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
 
       A page with errors stops the fold with [`Graphql], even if it has
       data. A failed request stops it with [`Request], and so does a
-      response with errors and no data. A response with neither data nor
-      errors ends the fold. The other optional arguments are those of
-      {!val-op}. *)
+      response with errors and no data, or with neither. The other
+      optional arguments are those of {!val-op}. *)
 end
