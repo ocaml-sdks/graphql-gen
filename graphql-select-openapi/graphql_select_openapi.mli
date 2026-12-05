@@ -21,9 +21,12 @@
         Graphql.run client (Graphql_select_openapi.Query.op query)
     ]}
     [Github] is [Openapi_lwt.Make (Github_v4)], where [Github_v4] gives
-    GitHub's base URL, credentials and retry rules, as the README shows.
-    [Github_graphql] holds a few of GitHub's types, written by hand in the
-    repository's tests.
+    GitHub's base URL, credentials, retry rules and pacing, as
+    {{:https://github.com/ocaml-sdks/graphql-gen#sending-a-graphql-request}
+    the README shows}. [Github_graphql] holds a few of GitHub's types,
+    written by hand in
+    {{:https://github.com/ocaml-sdks/graphql-gen/tree/main/test/graphql-selection/github}
+    the repository's tests}.
 
     GitHub documents these limits for its GraphQL API. A query costs
     points, at least one and more for large connections, from a budget of
@@ -125,11 +128,23 @@ val classify :
   Openapi_runner.Retry.verdict
 (** [classify base] classifies failed responses as the classification
     [base] does, except that a 2xx GraphQL response that reports a rate
-    limit is a rate limit. Such a response has an error whose code is one
-    of [codes], or it has errors and the header
-    [x-ratelimit-remaining: 0], as GitHub sends. The runner then waits as
-    [Retry-After] says, or else until just after the time in
-    [x-ratelimit-reset].
+    limit is a rate limit. Such a response has errors, and one of these
+    signs:
+    - an error whose code is one of [codes];
+    - the header [x-ratelimit-remaining: 0], as GitHub sends when the
+      hourly budget is spent;
+    - an error whose message mentions a secondary rate limit or abuse
+      detection, in any case. GitHub's {b secondary rate limits} cap how
+      fast requests come, whatever the budget left, and their errors say
+      so.
+
+    The runner then waits as [Retry-After] says, or else until a second
+    after the time in [x-ratelimit-reset], or else as the API's retry
+    rules say for a rate limit. After a secondary rate limit with
+    requests remaining, it ignores [x-ratelimit-reset], which is the
+    hourly budget's. Without [Retry-After], it then waits a minute, as
+    GitHub asks, and twice as long at each new attempt, unless the
+    client's retry policy sets its own delay.
 
     [codes] replaces {!rate_limit_codes}, the default:
     [~codes:(rate_limit_codes @ [ "SLOW_DOWN" ])] adds a code. An API's
@@ -184,9 +199,16 @@ module Query : sig
 
       The operation is idempotent, so the runners send it again after a
       502 or a 504. It is not a mutation, so the runners pace it as a
-      read: with GitHub's pacing, up to four at once, without the second
-      between mutations. A runner reports a response without data as its own
-      failure: {!result} turns it into [`Rejected]. *)
+      read. The [Api] modules that openapi-gen generates with its [github]
+      profile pace requests with
+      [Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()]:
+      at most four requests at once, mutations one at a time and a second
+      apart. With that pacing, up to four queries go at once, with no wait
+      between them. An [Api] module made with [Openapi_runner.Env_api]
+      alone does not pace requests.
+
+      A runner reports a response without data as its own failure:
+      {!result} turns it into [`Rejected]. *)
 end
 
 (** The operations of mutations. *)
@@ -202,7 +224,8 @@ module Mutation : sig
       idempotent: the runners do not send it again after a failure that it
       may have survived, such as a timeout. They do after a rate limit,
       since the server did not run the mutation. It is paced as a
-      mutation: with GitHub's pacing, one at a time and a second apart. *)
+      mutation: with the pacing of openapi-gen's [github] profile, one at a
+      time and a second apart. *)
 end
 
 val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result -> ('a, failure) result
@@ -212,7 +235,9 @@ val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result 
 
 (** {1 Running} *)
 
-(** [Make (Runner)] runs GraphQL operations with [Runner], a runner seen
+(** Runs operations with any runner.
+
+    [Make (Runner)] runs GraphQL operations with [Runner], a runner seen
     as [Openapi_runner.RUNNER]: for example, [Github.Runner] when [Github]
     is [Openapi_lwt.Make (Github_v4)]. The same code then works with every
     runner, and [Runner.Io.t] is the runner's type of results: a promise
