@@ -69,8 +69,9 @@ val op :
       after a failure that it may have survived, such as a timeout. By
       default, the request is idempotent unless it is a mutation.
     - [mutation] says whether the request changes something, for pacing:
-      the runners of an API that paces requests, such as GitHub's, space
-      mutations, but let a query through as any read. By default, the
+      the runners of an API that paces requests space mutations, but let a
+      query through as any read. {!Query.op} gives an example of such a
+      pacing. By default, the
       request is a mutation if the document has one, as
       {!Graphql_select.Request.is_mutation} tells. It is sent with
       [POST] either way.
@@ -134,13 +135,14 @@ val classify :
     - the header [x-ratelimit-remaining: 0], as GitHub sends when the
       hourly budget is spent;
     - an error whose message mentions a secondary rate limit or abuse
-      detection, in any case. GitHub's {b secondary rate limits} cap how
+      detection, in upper or lower case. GitHub's {b secondary rate limits} cap how
       fast requests come, whatever the budget left, and their errors say
       so.
 
     The runner then waits as [Retry-After] says, or else until a second
-    after the time in [x-ratelimit-reset], or else as the API's retry
-    rules say for a rate limit. After a secondary rate limit with
+    after the time in [x-ratelimit-reset], or else the minimum delay of
+    the client's retry policy, or else that of the API's retry rules.
+    After a secondary rate limit with
     requests remaining, it ignores [x-ratelimit-reset], which is the
     hourly budget's. Without [Retry-After], it then waits a minute, as
     GitHub asks, and twice as long at each new attempt, unless the
@@ -201,7 +203,7 @@ module Query : sig
       502 or a 504. It is not a mutation, so the runners pace it as a
       read. The [Api] modules that openapi-gen generates with its [github]
       profile pace requests with
-      [Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()]:
+      [Openapi_runner.Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()]:
       at most four requests at once, mutations one at a time and a second
       apart. With that pacing, up to four queries go at once, with no wait
       between them. An [Api] module made with [Openapi_runner.Env_api]
