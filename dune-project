@@ -12,13 +12,13 @@
 (package
  (name graphql-select)
  (synopsis "Typed GraphQL selections, printed as documents and decoded from responses")
- (description "An applicative over the fields of a GraphQL type, indexed by a phantom type, from which code generated from a schema builds queries that are valid by construction: documents printed with fields merged or aliased and every argument a variable, responses decoded by response key with errors attributed by path. No I/O; depends only on jsont and ptime (dates and times). graphql-select-openapi sends documents as openapi-runtime operations.")
+ (description "Typed GraphQL queries: build them from typed selections of fields, print them as one GraphQL document with its variables, and decode the response into an OCaml value, with each error attached to the field it concerns. No I/O: graphql-select-openapi sends the queries. Depends only on jsont and ptime.")
  (tags (graphql json))
  (depends (ocaml (>= 4.14)) dune (jsont (>= 0.4.0)) (ptime (>= 1.2.0)) (bytesrw (and (>= 0.1.0) :with-test))))
 
 (package
  (name graphql-select-openapi)
  (synopsis "GraphQL requests and graphql-select's queries as openapi-runtime operations")
- (description "GraphQL over HTTP (GitHub's API v4, or another) as openapi-runtime operations, so that every runner of openapi-gen (openapi-lwt, openapi-eio, openapi-async; fetch), retry rule and pacing applies: documents written by hand or graphql-select's typed queries, errors without data, GitHub's rate limits in a 200, connections followed.")
+ (description "Makes GraphQL requests, written by hand or built with graphql-select, into openapi-runtime operations, so that the runners of openapi-gen (openapi-lwt, openapi-eio, openapi-async) send them with their retries and pacing. It handles responses with errors and no data, rate limits that GitHub reports with status 200, and the pages of connections.")
  (tags (graphql openapi http github))
  (depends (ocaml (>= 4.14)) dune (graphql-select (= :version)) (openapi-runtime (>= 0.1.0)) (jsont (>= 0.4.0)) (bytesrw (and (>= 0.1.0) :with-test)) (ptime (and (>= 1.2.0) :with-test))))
