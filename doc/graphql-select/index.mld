@@ -1,0 +1,53 @@
+{0 graphql-select}
+
+Typed GraphQL queries for OCaml. You build a query from typed selections
+of fields, print it as one GraphQL document with its variables, and decode
+the server's response into an OCaml value. Each error in the response is
+attached to the field it concerns. The package does no I/O: the package
+graphql-select-openapi sends the queries.
+
+{1 A query in a few lines}
+
+This query asks for the number and the title of the first 50 open issues
+of the repository ocaml/dune:
+{[
+  open Github_graphql
+  open Selection
+
+  let issue =
+    let+ number = Issue.number
+    and+ title = Issue.title in
+    (number, title)
+
+  let q =
+    Query.repository ~owner:"ocaml" ~name:"dune"
+      (Repository.issues ~first:50 ~states:[ `OPEN ] (Connection.nodes issue))
+]}
+[issue] is a {b selection}: it picks fields of GitHub's [Issue] type, and
+[let+] and [and+] combine them into a pair. [q] applies it to each issue
+of the repository. [Query.request q] prints the document to send, and
+[Query.decode q] reads the response into a value of type
+[(int64 * string) list option]. The option is there because GitHub's
+schema lets the field [repository] be [null].
+
+Each GraphQL type of an API needs an OCaml module with one value per
+field, such as [Issue.title]. For now, these modules are written by hand.
+[Github_graphql] holds a few of GitHub's, in
+{{:https://github.com/ocaml-sdks/graphql-gen/tree/main/test/graphql-selection/github}
+the repository's tests}.
+
+{1 Where to start}
+
+- {!Graphql_select.Selection}: selections, and how to combine them.
+- {!Graphql_select.Query}: the document of a query, and how to decode the
+  response. {!Graphql_select.Mutation} does the same for mutations.
+- {!Graphql_select.Error}: why a response does not give a value, such as
+  a field that the server could not resolve.
+- {!Graphql_select.Field}: how to write the modules of an API's types.
+
+The {{:https://github.com/ocaml-sdks/graphql-gen#readme}README} shows how
+to send queries with graphql-select-openapi.
+
+{1 Modules}
+
+{!modules: Graphql_select}
