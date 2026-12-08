@@ -39,7 +39,7 @@ This code gets the login of the owner of the client's token, with Lwt:
 
   let viewer_login client =
     Lwt.map Graphql_select_openapi.data
-      (Github.Client.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
+      (Github.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
 ]}
 [Github_v4] describes GitHub's API for the runner: its base URL, a token
 from [GITHUB_TOKEN] for a client made by [Github.Client.from_env ()],

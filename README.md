@@ -58,7 +58,7 @@ let viewer =
 
 let viewer_login client =
   Lwt.map Graphql_select_openapi.data
-    (Github.Client.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
+    (Github.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
 ```
 
 `Github_v4` describes the API for the runner: GitHub's base URL, a token
