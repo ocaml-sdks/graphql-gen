@@ -28,4 +28,4 @@
  (synopsis "OCaml modules for graphql-select from a GraphQL schema")
  (description "Reads a GraphQL schema, as an introspection query returns it, and writes one OCaml module per type for graphql-select: phantom types, one value per field, enums as polymorphic variants, input object builders, with the schema's descriptions as documentation. Profiles map an API's custom scalars, such as GitHub's or Cloudflare's.")
  (tags (graphql codegen))
- (depends (ocaml (>= 4.14)) dune (openapi-gen (>= 0.1.0)) (yojson (>= 2.0.0)) (graphql-select (and (= :version) :with-test))))
+ (depends (ocaml (>= 4.14)) dune (openapi-gen (>= 0.1.0)) (yojson (>= 2.0.0)) (graphql-select (and (= :version) :with-test)) (jsont (and (>= 0.4.0) :with-test)) (bytesrw (and (>= 0.1.0) :with-test)) (ptime (and (>= 1.2.0) :with-test))))
