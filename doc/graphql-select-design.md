@@ -80,9 +80,9 @@ decodes `data` together with `errors`, with their paths and locations.
 `Graphql_select_openapi.classify` recognises the rate limits that GitHub
 reports in a 200 response: an error of type `RATE_LIMITED`, or errors
 with the header `x-ratelimit-remaining: 0`. It also knows Linear's and
-Shopify's codes. For documents written by hand,
-`Graphql_select_openapi.Make` follows a connection's pages by cursor,
-with `fold_connection`.
+Shopify's codes. `Graphql_select_openapi.Make` follows a connection's
+pages by cursor: with `fold_connection` for documents written by hand,
+and with `fold_pages` for typed queries.
 
 ```
  Executor (planned)          API modules (generated         .graphql front-end
@@ -413,10 +413,13 @@ map_p (fun i -> fetch_node i.id comments) bugs   (* round 2: one request *)
 ### Pagination
 
 Today, `Graphql_select_openapi.Make` has `fold_connection`, which
-follows one connection of a document written by hand: it sends the whole
-document again with each new cursor. For typed queries, a connection
-selected through a paging combinator is to decode to a page that carries
-the query for the next one:
+follows one connection of a document written by hand, and `fold_pages`,
+which follows one connection of a typed query: the user writes a
+function from a cursor to the query of a page. Both send the whole
+query again with each new cursor, so that the other fields it selects
+are fetched again with each page. The plan is that a connection selected
+through a paging combinator decodes to a page that carries the query
+for the next one:
 
 ```ocaml
 type 'a Page.t = { items : 'a list; next : 'a Page.t Query.t option }

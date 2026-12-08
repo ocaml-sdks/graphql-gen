@@ -111,4 +111,17 @@ module Make (Runner : R.RUNNER) = struct
           | _ -> Runner.Io.return (Ok acc))
     in
     page (List.find_map (fun (k, v) -> if k = cursor then Jsont.Json.decode Jsont.string v |> Result.to_option else None) variables) acc
+
+  let fold_pages client ?base_url ?path ?compact ?operation_name ?after query f acc =
+    let rec page after acc =
+      let* r = run client (Query.op ?base_url ?path ?compact ?operation_name (query after)) in
+      match r with
+      | Error e -> Runner.Io.return (Error e)
+      | Ok (items, (info : S.Connection.page_info)) -> (
+          let* acc = f acc items in
+          match info with
+          | { has_next_page = true; end_cursor = Some c } when Some c <> after -> page (Some c) acc
+          | _ -> Runner.Io.return (Ok acc))
+    in
+    page after acc
 end

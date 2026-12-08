@@ -306,3 +306,19 @@ Error (null at repository.issueOrPullRequest_3:
 == a mutation, run
   sent: {"query":"mutation($input: AddStarInput!, $input_2: AddStarInput!) {\n  addStar_1: addStar(input: $input) {\n    clientMutationId\n  }\n  addStar_2: addStar(input: $input_2) {\n    clientMutationId\n  }\n}\n","variables":{"input":{"starrableId":"R_1"},"input_2":{"starrableId":"R_1"}}}
   ok: -, m
+== the pages of a typed query, run
+  request: after=-
+  request: after=Y3Vyc29yOjI=
+  request: after=Y3Vyc29yOjQ=
+  titles: a, b, c, d, e
+== from a cursor
+  request: after=Y3Vyc29yOjI=
+  request: after=Y3Vyc29yOjQ=
+  titles: c, d, e
+== no such repository
+  request: after=-
+  0 titles
+== a failure on the second page
+  request: after=-
+  request: after=Y3Vyc29yOjI=
+  error: rejected: Something went wrong

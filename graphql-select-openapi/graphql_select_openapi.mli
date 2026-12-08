@@ -279,4 +279,47 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       data. A failed request stops it with [`Request], and so does a
       response with errors and no data, or with neither. The other
       optional arguments are those of {!val-op}. *)
+
+  val fold_pages :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    ?after:string ->
+    (string option -> ('items * Graphql_select.Connection.page_info) Graphql_select.Query.t) ->
+    ('acc -> 'items -> 'acc Runner.Io.t) ->
+    'acc ->
+    ('acc, failure) result Runner.Io.t
+  (** [fold_pages client query f acc] runs the queries [query None],
+      [query (Some c1)], [query (Some c2)]... and folds [f] over their
+      pages, starting from [acc]. Each query selects a page of a
+      connection, with {!Graphql_select.Connection.page};
+      [query cursor] passes [cursor] as the connection's [after]
+      argument. The next query takes the page's [endCursor], as long as
+      [hasNextPage] is true and the cursor changes. [after] is the first
+      cursor; there is none by default.
+
+      For example, with the module [Repository] that graphql-gen
+      generates from GitHub's schema, the titles of a repository's open
+      issues, a hundred at a time:
+
+      {[
+        let open_issues after =
+          Query.repository ~owner:"ocaml" ~name:"dune"
+            (Repository.issues ~first:100 ?after ~states:[ `OPEN ] (Connection.page Issue.title))
+          |> Connection.or_empty
+
+        let titles client =
+          Run.fold_pages client open_issues (fun acc l -> Runner.Io.return (acc @ l)) []
+      ]}
+
+      [Query.repository] may be [null], and
+      {!Graphql_select.Connection.or_empty} reads [null] as an empty
+      page. GitHub answers a repository that does not exist with [null]
+      and a [NOT_FOUND] error: the fold then fails with that error. Each
+      query is sent whole again, with the new cursor: the other
+      fields it selects are fetched again with each page. The first
+      failure stops the fold, and gives the failure, as {!run} does.
+      The other optional arguments are those of {!Query.op}. *)
 end

@@ -76,7 +76,7 @@ when there are errors. `op` returns both, a partial result when there
 are both. A response with errors and no data fails, and
 `Graphql_select_openapi.errors` gives its errors.
 `Graphql_select_openapi.Make (Runner)` follows a connection's pages,
-with `fold_connection`.
+with `fold_connection`, and those of a typed query with `fold_pages`.
 
 ## Typed queries
 

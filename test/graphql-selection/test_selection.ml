@@ -328,3 +328,81 @@ let () =
   with
   | Ok (a, b) -> Printf.printf "  ok: %s, %s\n" (Option.value (Option.join a) ~default:"-") (Option.value (Option.join b) ~default:"-")
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* The pages of a typed query, run: a runner answering by the [after]
+   variable. *)
+module Pages = struct
+  module Io = Fake.Io
+
+  type client = string option -> string
+
+  let variables =
+    Jsont.Object.map Fun.id
+    |> Jsont.Object.mem "variables" (Jsont.Object.as_string_map Jsont.json) ~dec_absent:R.String_map.empty ~enc:Fun.id
+    |> Jsont.Object.skip_unknown |> Jsont.Object.finish
+
+  let run (answer : client) op =
+    let r = R.to_http ~base_url:"https://x" ~auth:(R.Headers []) op in
+    let after =
+      match R.decode_json variables (Option.get r.body) with
+      | Ok m -> Option.bind (R.String_map.find_opt "after" m) (fun j -> Result.to_option (Jsont.Json.decode Jsont.string j))
+      | Error _ -> None
+    in
+    Printf.printf "  request: after=%s\n" (Option.value after ~default:"-");
+    R.of_http op ~status:200 (answer after)
+end
+
+module Run_pages = O.Make (Pages)
+
+let () =
+  print_endline "== the pages of a typed query, run";
+  let open_issues after =
+    Query.repository ~owner:"ocaml" ~name:"dune"
+      (Repository.issues ~first:2 ?after ~states:[ `OPEN ] (Connection.page issue))
+    |> Connection.or_empty
+  in
+  let page nodes ~next =
+    Printf.sprintf {|{"data":{"repository":{"issues":{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%s}}}}}|}
+      (String.concat "," (List.map (fun (n, t) -> Printf.sprintf {|{"number":%d,"title":%S,"labels":{"nodes":[]}}|} n t) nodes))
+      (next <> None)
+      (match next with Some c -> Printf.sprintf "%S" c | None -> "null")
+  in
+  let answer = function
+    | None -> page [ (1, "a"); (2, "b") ] ~next:(Some "Y3Vyc29yOjI=")
+    | Some "Y3Vyc29yOjI=" -> page [ (3, "c"); (4, "d") ] ~next:(Some "Y3Vyc29yOjQ=")
+    | Some "Y3Vyc29yOjQ=" -> page [ (5, "e") ] ~next:None
+    | Some _ -> {|{"errors":[{"message":"bad cursor"}]}|}
+  in
+  let titles acc (l : issue list) = acc @ List.map (fun i -> i.title) l in
+  (match Run_pages.fold_pages answer open_issues titles [] with
+  | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  print_endline "== from a cursor";
+  (match Run_pages.fold_pages answer ~after:"Y3Vyc29yOjI=" open_issues titles [] with
+  | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  print_endline "== no such repository";
+  (match Run_pages.fold_pages (fun _ -> {|{"data":{"repository":null}}|}) open_issues titles [] with
+  | Ok l -> Printf.printf "  %d titles\n" (List.length l)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  print_endline "== a failure on the second page";
+  let failing = function Some _ -> {|{"errors":[{"message":"Something went wrong"}]}|} | None -> answer None in
+  match Run_pages.fold_pages failing open_issues titles [] with
+  | Ok _ -> print_endline "  ok?"
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* fold_pages's example in graphql_select_openapi.mli, compiled. *)
+module _ = struct
+  [@@@warning "-32"]
+
+  module Runner = Pages
+  module Run = Run_pages
+
+  let open_issues after =
+    Query.repository ~owner:"ocaml" ~name:"dune"
+      (Repository.issues ~first:100 ?after ~states:[ `OPEN ] (Connection.page Issue.title))
+    |> Connection.or_empty
+
+  let titles client =
+    Run.fold_pages client open_issues (fun acc l -> Runner.Io.return (acc @ l)) []
+end

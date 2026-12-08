@@ -498,6 +498,10 @@ module Connection = struct
        and+ end_cursor = Field.scalar "endCursor" "String" Field.named Jsont.string in
        { has_next_page; end_cursor })
 
+  let page sel = Selection.both (nodes sel) page_info
+  let last_page = { has_next_page = false; end_cursor = None }
+  let or_empty s = Selection.map (function Some p -> p | None -> ([], last_page)) s
+
   let page_info_jsont =
     Jsont.Object.map ~kind:"pageInfo" (fun has_next_page end_cursor -> { has_next_page; end_cursor = Option.join end_cursor })
     |> Jsont.Object.mem "hasNextPage" Jsont.bool ~dec_absent:false ~enc:(fun p -> p.has_next_page)

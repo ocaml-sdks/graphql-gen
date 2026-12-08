@@ -377,6 +377,21 @@ module Connection : sig
   val page_info : (page_info, ('n, 'c) connection) Selection.t
   (** Selects [pageInfo { hasNextPage endCursor }]. *)
 
+  val page : ('a, 'n) Selection.t -> ('a list * page_info, ('n, 'c) connection) Selection.t
+  (** [page sel] selects a page: its nodes, with [sel] on each, as
+      {!nodes} does, and its {!type-page_info}. It is what
+      [Graphql_select_openapi.Make.fold_pages] follows. *)
+
+  val last_page : page_info
+  (** The {!type-page_info} of a page with no next one. *)
+
+  val or_empty : (('a list * page_info) option, 'k) Selection.t -> ('a list * page_info, 'k) Selection.t
+  (** [or_empty s] is [s], with [null] read as an empty page with no next
+      one: for a page whose parent may be [null], such as the issues of
+      [Query.repository]. A [null] that an error explains is still a
+      failure: GitHub answers a repository that does not exist with
+      [null] and a [NOT_FOUND] error, so that the query fails. *)
+
   (** {2 Codecs for documents written by hand} *)
 
   val page_info_jsont : page_info Jsont.t
