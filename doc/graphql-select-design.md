@@ -127,7 +127,7 @@ optional. The generated modules have this form:
 ```ocaml
 module Repository : sig
   val name : (string, repository) Selection.t
-  val stargazer_count : (int64, repository) Selection.t
+  val stargazer_count : (int, repository) Selection.t
   val issues :
     ?first:int -> ?after:string -> ?states:issue_state list ->
     ('a, issue_connection) Selection.t -> ('a, repository) Selection.t
@@ -141,7 +141,7 @@ the same for every element and is known before any data arrives, so a
 nested query is one request:
 
 ```ocaml
-type issue_info = { number : int64; title : string; labels : string list option }
+type issue_info = { number : int; title : string; labels : string list option }
 
 let issue_info =
   let+ number = Issue.number
@@ -185,10 +185,10 @@ a decoding error that carries the field's path.
   GitHub added before the SDK was regenerated.
 - **Integers.** GraphQL's `Int` has 32 bits, more than an `int` holds
   under wasm\_of\_ocaml, which has 31. GitHub's identifiers outgrew it:
-  `databaseId` has a successor, `fullDatabaseId`, of type `BigInt`. As
-  with the `github` profile of the REST bindings, `Int` and `BigInt`
-  decode to `int64`, and `BigInt` comes as a string. Arguments that are
-  small by nature, such as `first` and `last`, stay `int`.
+  `databaseId` has a successor, `fullDatabaseId`, of type `BigInt`. `Int`
+  and `BigInt` decode to `int64`, and `BigInt` comes as a string.
+  Integers that are small by nature, such as `first`, `last` and an
+  issue's number, are `int`s.
 - **Dates.** `DateTime` is `Ptime.t` and `Date` is `Ptime.date`, as in
   the REST bindings. `Graphql_select.Scalar` has the codecs.
 - **Other custom scalars**, such as `URI`, `GitObjectID` and `HTML`, are

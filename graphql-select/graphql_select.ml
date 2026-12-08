@@ -391,6 +391,14 @@ module Scalar = struct
   let int = integer ~kind:"Int" ~enc:Jsont.int64
   let big_int = integer ~kind:"BigInt" ~enc:Jsont.int64_as_string
 
+  let small_int =
+    Jsont.map ~kind:"Int"
+      ~dec:(fun v ->
+        if Int64.compare v (Int64.of_int min_int) < 0 || Int64.compare v (Int64.of_int max_int) > 0 then
+          fail "%Ld is beyond the largest int (%d)" v max_int
+        else Int64.to_int v)
+      ~enc:Int64.of_int int
+
   let one_line s =
     String.concat " " (List.filter (( <> ) "") (String.split_on_char ' ' (String.map (function '\n' -> ' ' | c -> c) s)))
 

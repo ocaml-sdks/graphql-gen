@@ -75,17 +75,21 @@ step with the schema.
 ## Profiles
 
 APIs differ in their custom scalars. A **profile** says which OCaml type
-each one maps to, and which integer arguments are small enough for an
-`int`. There are three:
+each one maps to, and which integers are small enough for an `int`, by
+name. There are three:
 
-- `default`: the custom scalars all become types of their own;
+- `default`: the custom scalars all become types of their own, and the
+  arguments `first` and `last` are `int`s;
 - `github`: `DateTime`, `PreciseDateTime` and `GitTimestamp` are
   `Ptime.t`, `Date` is `Ptime.date`, `BigInt` is an `int64` sent as a
-  string, and `CustomPropertyValue` is JSON;
+  string, and `CustomPropertyValue` is JSON. Integers are `int`s, such
+  as an issue's `number` or a connection's `totalCount`, except ids
+  (`databaseId`, `repositoryId`...), sizes in bytes (`size`,
+  `diskUsage`...) and amounts in cents, which stay `int64`s;
 - `cloudflare`: the Analytics API's scalars, named after Go's types:
   `uint64` and the other 32- and 64-bit integers are `int64`, the smaller
   ones `int`, `float64` a `float`, `Date` and `Time` Ptime values, and
-  `string` and `bool` OCaml's.
+  `string` and `bool` OCaml's; `first`, `last` and `limit` are `int`s.
 
 ## What it writes
 
@@ -96,7 +100,7 @@ Take GitHub's `Repository` type. Its module has one value per field:
 - : (string, Github_graphql.Types.repository) Graphql_select.Selection.t =
 <abstr>
 # Github_graphql.Repository.issue ;;
-- : number:int64 ->
+- : number:int ->
     ('a, Github_graphql.Types.issue) Graphql_select.Selection.t ->
     ('a option, Github_graphql.Types.repository) Graphql_select.Selection.t
 = <fun>
@@ -109,9 +113,11 @@ optional unless the schema requires them. The values follow the schema:
 - **Nullable fields are options.** `issue` may be `null`, so it gives an
   `'a option`. A list may be `null`, and so may its elements, each giving
   an option of its own.
-- **Integers.** `Int` is an `int64`, since an `int` has only 31 bits
-  under wasm\_of\_ocaml. Arguments that are small by nature, `first` and
-  `last`, are `int`s; the profile names them.
+- **Integers.** `Int` is an `int64`, since GraphQL's `Int` has 32 bits
+  and an `int` only 31 under wasm\_of\_ocaml. Integers that are small
+  by nature, such as `first`, `last` and an issue's `number`, are `int`s;
+  the profile names them. They decode with `Scalar.small_int`, which
+  fails on a value beyond `max_int` rather than give a wrong one.
 - **Identifiers.** A type's `id` field gives an identifier tied to the
   type, a `Repository.t Id.t`. Arguments take any identifier.
 - **Enums** are polymorphic variants, with an `` `Unknown `` case for the

@@ -15,7 +15,7 @@ let make ?date_geq ?and_ ?name ?kind ?sel ?limit () : t =
       Input.opt "name" Jsont.string name;
       Input.opt "kind" Kind.jsont kind;
       Input.opt "sel" Jsont.string sel;
-      Input.opt "limit" Scalar.int limit;
+      Input.opt "limit" Scalar.small_int limit;
     ]
 
 (** [clear_date_geq t] is [t] with [date_geq] set to [null]. *)

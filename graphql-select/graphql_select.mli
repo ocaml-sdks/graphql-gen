@@ -38,7 +38,7 @@
     [issue] selects the number and title of an issue, and the names of its
     first ten labels. [q] asks for the first 50 open issues of ocaml/dune,
     with that selection on each, and gives a value of type
-    [(int64 * string * string list option) list option]. The options are
+    [(int * string * string list option) list option]. The options are
     the fields that GitHub's schema lets be [null]: [repository] and
     [labels].
 
@@ -289,7 +289,8 @@ type (+'node, +'self) connection
 
     They are the scalars that OCaml's [int] and [string] do not suit, for
     the modules of an API's types. Integers are [int64], since
-    an [int] has only 31 bits with wasm_of_ocaml. Dates and times are Ptime
+    an [int] has only 31 bits with wasm_of_ocaml, except those that are
+    small by nature, with {!Scalar.small_int}. Dates and times are Ptime
     values. *)
 module Scalar : sig
   val int : int64 Jsont.t
@@ -298,6 +299,12 @@ module Scalar : sig
       2{^53}, a JSON number decodes to the value of the nearest float,
       since jsont reads numbers as floats. It encodes a JSON number, or a
       decimal string beyond 2{^53}, as jsont's [int64] codec does. *)
+
+  val small_int : int Jsont.t
+  (** The [Int] scalar as an OCaml [int], for counts and numbers, such as
+      an issue's number. It decodes as {!int} does, and fails on a value
+      beyond [max_int], which is 2{^30}-1 in WebAssembly, smaller than
+      GraphQL's largest [Int], 2{^31}-1. *)
 
   val big_int : int64 Jsont.t
   (** GitHub's [BigInt] scalar, for integers beyond 32 bits, which GitHub

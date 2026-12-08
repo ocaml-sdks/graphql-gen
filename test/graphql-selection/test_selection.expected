@@ -277,8 +277,8 @@ Error (null at repository_2:
   ok: Some Some issue "A", OPEN; Some pull request "B", merged;
 Some other: Discussion;
 Some pull request "D", unknown state DRAFTED
-== an interface: on_<type>, a date, an int64
-  ok: Some I_1, issue Some #3000000001 of 2026-12-02T09:15:40-00:00, pull request None
+== an interface: on_<type>, a date
+  ok: Some I_1, issue Some #3001 of 2026-12-02T09:15:40-00:00, pull request None
 == nodes(ids:)
 query($ids: [ID!]!) {
   nodes(ids: $ids) {

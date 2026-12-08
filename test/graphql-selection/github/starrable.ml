@@ -11,8 +11,8 @@ let id : (t Id.t, t) Selection.t =
   Field.scalar "id" "ID" Field.(non_null named) Id.jsont
 
 (** Returns a count of how many stargazers there are on this object *)
-let stargazer_count : (int64, t) Selection.t =
-  Field.scalar "stargazerCount" "Int" Field.(non_null named) Scalar.int
+let stargazer_count : (int, t) Selection.t =
+  Field.scalar "stargazerCount" "Int" Field.(non_null named) Scalar.small_int
 
 (** Returns a boolean indicating whether the viewing user has starred this starrable. *)
 let viewer_has_starred : (bool, t) Selection.t =

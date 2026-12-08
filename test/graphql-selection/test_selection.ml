@@ -24,7 +24,7 @@ let mutation title q = print_request title (Mutation.request q)
 
 (* Printing. *)
 
-type issue = { number : int64; title : string; labels : string list }
+type issue = { number : int; title : string; labels : string list }
 
 let issue =
   let+ number = Issue.number
@@ -59,7 +59,7 @@ let () =
      (a, b, c));
   query "a union: state differs in type, title does not"
     (Query.repository ~owner:"ocaml" ~name:"dune"
-       (Repository.issue_or_pull_request ~number:1L
+       (Repository.issue_or_pull_request ~number:1
           (Issue_or_pull_request.cases
              ~issue:
                (let+ s = Issue.state and+ t = Issue.title in
@@ -96,7 +96,7 @@ let () =
     (Query.request ~compact:true ~operation_name:"Compact"
        (let+ a =
           Query.repository ~owner:"ocaml" ~name:"dune"
-            (Repository.issue_or_pull_request ~number:1L
+            (Repository.issue_or_pull_request ~number:1
                (Issue_or_pull_request.cases
                   ~issue:(let+ _ = Issue.state and+ _ = Issue.title in ())
                   ~pull_request:(let+ _ = Pull_request.state and+ _ = Pull_request.title in ())
@@ -139,7 +139,7 @@ let show pp title op body =
 
 let pp_list pp = Format.pp_print_list ~pp_sep:(fun ppf () -> Format.fprintf ppf ";@ ") pp
 let pp_opt pp ppf = function None -> Format.fprintf ppf "None" | Some v -> Format.fprintf ppf "Some %a" pp v
-let pp_issue ppf i = Format.fprintf ppf "#%Ld %S [%s]" i.number i.title (String.concat ", " i.labels)
+let pp_issue ppf i = Format.fprintf ppf "#%d %S [%s]" i.number i.title (String.concat ", " i.labels)
 
 let pp_page ppf (p : S.Connection.page_info) =
   Format.fprintf ppf "{next %b, cursor %s}" p.has_next_page (Option.value p.end_cursor ~default:"-")
@@ -192,7 +192,7 @@ let () =
             (let+ n = Issue.number and+ a = Issue.author Actor.login in
              (n, a))))
   in
-  let pp = pp_opt (pp_list (fun ppf (n, a) -> Format.fprintf ppf "#%Ld by %a" n (pp_opt Format.pp_print_string) a)) in
+  let pp = pp_opt (pp_list (fun ppf (n, a) -> Format.fprintf ppf "#%d by %a" n (pp_opt Format.pp_print_string) a)) in
   show pp "a nullable author: null" (O.Query.op q) {|{"data":{"repository":{"issues":{"nodes":[{"number":1,"author":null}]}}}}|};
   show pp "a nullable author, nulled by an error under it" (O.Query.op q)
     {|{"data":{"repository":{"issues":{"nodes":[{"number":1,"author":null}]}}},"errors":[{"message":"boom","path":["repository","issues","nodes",0,"author","login"]}]}|};
@@ -202,7 +202,7 @@ let () =
 (* Aliases: each decoder reads its response key; errors by full path. *)
 let () =
   let repo name = Query.repository ~owner:"ocaml" ~name Repository.stargazer_count in
-  let pp = pp_opt (fun ppf -> Format.fprintf ppf "%Ld") in
+  let pp = pp_opt (fun ppf -> Format.fprintf ppf "%d") in
   let both = O.Query.op (let+ a = repo "dune" and+ b = repo "nope" in (a, b)) in
   let body =
     {|{"data":{"repository_1":{"stargazerCount":1700},"repository_2":null},"errors":[{"type":"NOT_FOUND","path":["repository_2"],"message":"Could not resolve to a Repository with the name 'ocaml/nope'."}]}|}
@@ -213,7 +213,7 @@ let () =
     (fun ppf (a, b) -> Format.fprintf ppf "%a,@ %a" (pp_result pp) a (pp_result pp) b)
     "the same, each caught" caught body;
   show
-    (fun ppf -> Format.fprintf ppf "%Ld")
+    (fun ppf -> Format.fprintf ppf "%d")
     "required, null" (O.Query.op (Selection.required (repo "dune"))) {|{"data":{"repository":null}}|}
 
 (* Type conditions: __typename decides; unknown members and enum values. *)
@@ -233,10 +233,10 @@ let () =
   let op =
     O.Query.op
       (Query.repository ~owner:"ocaml" ~name:"dune"
-         (let+ a = Repository.issue_or_pull_request ~number:1L item
-          and+ b = Repository.issue_or_pull_request ~number:2L item
-          and+ c = Repository.issue_or_pull_request ~number:3L item
-          and+ d = Repository.issue_or_pull_request ~number:4L item in
+         (let+ a = Repository.issue_or_pull_request ~number:1 item
+          and+ b = Repository.issue_or_pull_request ~number:2 item
+          and+ c = Repository.issue_or_pull_request ~number:3 item
+          and+ d = Repository.issue_or_pull_request ~number:4 item in
           [ a; b; c; d ]))
   in
   show
@@ -258,12 +258,12 @@ let () =
   show
     (pp_opt (fun ppf (id, i, p) ->
          Format.fprintf ppf "%a, issue %a, pull request %a" Id.pp id
-           (pp_opt (fun ppf (c, n) -> Format.fprintf ppf "#%Ld of %a" n (Ptime.pp_rfc3339 ()) c))
+           (pp_opt (fun ppf (c, n) -> Format.fprintf ppf "#%d of %a" n (Ptime.pp_rfc3339 ()) c))
            i
-           (pp_opt (fun ppf -> Format.fprintf ppf "#%Ld"))
+           (pp_opt (fun ppf -> Format.fprintf ppf "#%d"))
            p))
-    "an interface: on_<type>, a date, an int64" node
-    {|{"data":{"node":{"id":"I_1","__typename":"Issue","createdAt":"2026-12-02T10:15:40+01:00","number":3000000001}}}|}
+    "an interface: on_<type>, a date" node
+    {|{"data":{"node":{"id":"I_1","__typename":"Issue","createdAt":"2026-12-02T10:15:40+01:00","number":3001}}}|}
 
 (* Lists: nodes(ids:), Selection.list with catch, __typename, and
    Query.decode on a reply. *)
@@ -271,7 +271,7 @@ let () =
   let ids = List.map Id.of_string [ "I_1"; "X_2"; "I_3" ] in
   let q = Query.nodes ~ids (let+ t = Selection.typename and+ n = Node.on_issue Issue.number in (t, n)) in
   query "nodes(ids:)" q;
-  let pp = pp_list (pp_opt (fun ppf (t, n) -> Format.fprintf ppf "%s %a" t (pp_opt (fun ppf -> Format.fprintf ppf "#%Ld")) n)) in
+  let pp = pp_list (pp_opt (fun ppf (t, n) -> Format.fprintf ppf "%s %a" t (pp_opt (fun ppf -> Format.fprintf ppf "#%d")) n)) in
   show pp "a null element, no error" (O.Query.op q)
     {|{"data":{"nodes":[{"__typename":"Issue","number":1},null,{"__typename":"PullRequest"}]}}|};
   show pp "a null element, its error" (O.Query.op q)
@@ -280,7 +280,7 @@ let () =
     Query.repository ~owner:"ocaml" ~name:"dune"
       (Selection.list
          (List.map (fun n -> Selection.catch (Repository.issue_or_pull_request ~number:n (Issue_or_pull_request.on_issue Issue.title)))
-            [ 1L; 2L; 3L ]))
+            [ 1; 2; 3 ]))
   in
   show
     (pp_opt (pp_list (pp_result (pp_opt (pp_opt Format.pp_print_string)))))

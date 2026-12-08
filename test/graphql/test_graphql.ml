@@ -60,7 +60,7 @@ let () =
   show "no data, no errors" {|{}|}
 
 let () =
-  print_endline "classification (the github profile's rules: Graphql.classify):";
+  print_endline "classification (GitHub's rules: Graphql.classify):";
   let rules = { R.Retry.github_rules with classify = G.classify R.Retry.github_rules.classify } in
   let now = 1_700_000_000. in
   let case name ~status ~headers body =

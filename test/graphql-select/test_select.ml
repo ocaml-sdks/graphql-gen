@@ -91,6 +91,8 @@ let () =
   List.iter (dec "Int" Scalar.int i64) [ "42"; {|"-3000000001"|}; "1.5"; {|"0x10"|}; "true" ];
   List.iter (dec "BigInt" Scalar.big_int i64) [ {|"9223372036854775807"|}; "3000000001" ];
   enc "Int" Scalar.int 3000000001L;
+  List.iter (dec "Int as int" Scalar.small_int Format.pp_print_int) [ "42"; {|"-7"|}; "1.5"; {|"9223372036854775807"|} ];
+  enc "Int as int" Scalar.small_int 42;
   enc "BigInt" Scalar.big_int 9223372036854775807L;
   let time = Ptime.pp_rfc3339 ~frac_s:9 () in
   List.iter (dec "DateTime" Scalar.date_time time)

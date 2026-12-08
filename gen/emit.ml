@@ -114,6 +114,7 @@ let tags (values : enum_value list) =
    enum. [self] is the type of the field's object, for its [id]. *)
 let leaf ctx ~self ~field n =
   match List.assoc_opt n ctx.profile.scalars with
+  | _ when field <> "" && List.mem n ctx.profile.small_scalars && ctx.profile.small field -> ("int", "Scalar.small_int")
   | Some (s : Profile.scalar) -> (s.typ, s.codec)
   | None -> (
       match n with
@@ -133,7 +134,7 @@ let rec input ctx ~small = function
       let ty, codec, poly = input ctx ~small:false t in
       (ty ^ " list", "(Jsont.list " ^ codec ^ ")", poly)
   | Named "ID" -> ("_ Id.t", "Id.jsont", false)
-  | Named n when small && List.mem n ctx.profile.small_scalars -> ("int", "Jsont.int", false)
+  | Named n when small && List.mem n ctx.profile.small_scalars -> ("int", "Scalar.small_int", false)
   | Named n when kind ctx n = Input_object -> (phantom ctx n, "Input.jsont", true)
   | Named n ->
       let ty, codec = leaf ctx ~self:"" ~field:"" n in
@@ -190,14 +191,14 @@ let item b ~doc ~deprecation text =
 
 type arg = { a : input_value; label : string; required : bool; ty : string; codec : string; poly : bool }
 
-let args ?(small = true) ctx ~avoid (l : input_value list) =
+let args ctx ~avoid (l : input_value list) =
   let used = ref avoid in
   List.map
     (fun (a : input_value) ->
       let label = uniq !used (N.value_name a.name) in
       used := label :: !used;
       let required = (match a.typ with Non_null _ -> true | _ -> false) && a.default = None in
-      let small = small && List.mem a.name ctx.profile.small_args in
+      let small = ctx.profile.small a.name in
       let ty, codec, poly = input ctx ~small a.typ in
       { a; label; required; ty; codec; poly })
     l
@@ -384,7 +385,7 @@ let input_module ctx (t : full_type) =
   header b t "input object";
   Buffer.add_string b "open Graphql_select\n\n";
   Printf.bprintf b "type t = %s\n" (phantom ctx t.name);
-  let xs = args ~small:false ctx ~avoid:[] t.input_fields in
+  let xs = args ctx ~avoid:[] t.input_fields in
   let field (x : arg) =
     if x.required then Printf.sprintf "Input.field %S %s %s" x.a.name x.codec x.label
     else Printf.sprintf "Input.opt %S %s %s" x.a.name x.codec (value x)

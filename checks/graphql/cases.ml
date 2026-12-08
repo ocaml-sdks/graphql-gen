@@ -7,7 +7,7 @@ module R = Openapi_runner
 module G = Graphql_select_openapi
 module Response = Graphql_select.Response
 
-(* GitHub's rules (the github profile's Api): GraphQL's rate limits. *)
+(* GitHub's rules, as in the GitHub SDK: GraphQL's rate limits. *)
 let rules = { R.Retry.github_rules with classify = G.classify R.Retry.github_rules.classify }
 
 type user = { login : string }
@@ -74,7 +74,7 @@ module Make (Runner : R.RUNNER) = struct
     Runner.Io.return (Buffer.contents b)
 end
 
-(* GitHub's pacing (openapi-gen's github profile): 4 requests at once, one
+(* GitHub's pacing (the GitHub SDK's): 4 requests at once, one
    mutation at a time, a second apart. *)
 let github_pacing = R.Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()
 

@@ -1,5 +1,5 @@
 (* What differs between GraphQL APIs: how their custom scalars map to OCaml
-   types, and which integer arguments are small enough for an [int]. *)
+   types, and which integers are small enough for an [int]. *)
 
 type scalar = {
   typ : string;  (** The OCaml type, such as ["Ptime.t"]. *)
@@ -11,9 +11,10 @@ type t = {
   scalars : (string * scalar) list;
       (** Custom scalars that map to existing types. Each of the others
           gets a type of its own, a string: [type uri = Uri of string]. *)
-  small_args : string list;
-      (** Arguments that are small by nature, such as [first]: an [int]
-          rather than an [int64], when their type is in [small_scalars]. *)
+  small : string -> bool;
+      (** The arguments, input fields and fields that are small by nature,
+          by name, such as [first]: an [int] rather than an [int64], when
+          their type is in [small_scalars]. *)
   small_scalars : string list;
 }
 
@@ -24,11 +25,18 @@ let json = scalar "Jsont.json" "Jsont.json"
 let int64 = scalar "int64" "Scalar.int"
 let int = scalar "int" "Jsont.int"
 let float = scalar "float" "Jsont.number"
-let default = { name = "default"; scalars = []; small_args = [ "first"; "last" ]; small_scalars = [ "Int" ] }
+let default = { name = "default"; scalars = []; small = (fun n -> n = "first" || n = "last"); small_scalars = [ "Int" ] }
 
 (* GitHub's DateTime, PreciseDateTime and GitTimestamp are dates and times;
    BigInt comes as a string; CustomPropertyValue is a string or a list of
-   strings, and _Any anything. *)
+   strings, and _Any anything. Its integers are small, such as an issue's
+   [number] or a [totalCount], except ids, sizes in bytes and amounts in
+   cents, which may pass 2{^30}, the largest [int] in WebAssembly. *)
+let github_large n =
+  String.ends_with ~suffix:"Id" n
+  || String.ends_with ~suffix:"InCents" n
+  || List.mem n [ "size"; "totalSize"; "byteSize"; "diskUsage"; "totalDiskUsage"; "maxFileSize" ]
+
 let github =
   {
     default with
@@ -43,6 +51,7 @@ let github =
         ("CustomPropertyValue", json);
         ("_Any", json);
       ];
+    small = (fun n -> not (github_large n));
   }
 
 (* Cloudflare's GraphQL Analytics API names its scalars after Go's types,
@@ -68,7 +77,7 @@ let cloudflare =
         ("Date", date);
         ("Time", date_time);
       ];
-    small_args = [ "first"; "last"; "limit" ];
+    small = (fun n -> List.mem n [ "first"; "last"; "limit" ]);
     small_scalars = [ "Int"; "uint64" ];
   }
 

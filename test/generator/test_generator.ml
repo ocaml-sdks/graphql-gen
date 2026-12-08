@@ -29,7 +29,7 @@ let shape =
 let things =
   let filter =
     Thing_filter.(
-      make ~date_geq:(2026, 12, 1) ~and_:[ make ~name:"a" (); make ~kind:`Small () ] ~limit:5L () |> clear_sel)
+      make ~date_geq:(2026, 12, 1) ~and_:[ make ~name:"a" (); make ~kind:`Small () ] ~limit:5 () |> clear_sel)
   in
   Query.things ~limit:10 ~filter ~order_by:[ `Date_ASC ]
     (let+ id = Thing.id

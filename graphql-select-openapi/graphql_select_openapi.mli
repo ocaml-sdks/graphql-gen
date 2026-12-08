@@ -153,9 +153,9 @@ val classify :
     retry rules use it in their [classify] field:
     [{ rules with classify = classify rules.classify }].
 
-    It is [Openapi_runner.Retry.graphql_rate_limits]. The [Api] modules
-    that openapi-gen generates with its [github] profile use it
-    already. *)
+    It is [Openapi_runner.Retry.graphql_rate_limits]. The
+    {{:https://github.com/ocaml-sdks/github}GitHub SDK}'s retry rules use
+    it already. *)
 
 (** {1 Typed queries}
 
@@ -226,8 +226,8 @@ module Mutation : sig
       idempotent: the runners do not send it again after a failure that it
       may have survived, such as a timeout. They do after a rate limit,
       since the server did not run the mutation. It is paced as a
-      mutation: with the pacing of openapi-gen's [github] profile, one at a
-      time and a second apart. *)
+      mutation: with the pacing of the GitHub SDK, one at a time and a
+      second apart. *)
 end
 
 val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result -> ('a, failure) result

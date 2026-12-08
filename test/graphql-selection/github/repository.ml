@@ -23,14 +23,14 @@ let id : (t Id.t, t) Selection.t =
 {ul
  {- [number]: The number for the issue to be returned.}} *)
 let issue ~number (sel : ('a, Types.issue) Selection.t) : ('a option, t) Selection.t =
-  Field.obj "issue" "Issue" Field.named ~args:[ Field.arg "number" "Int!" Scalar.int number ] sel
+  Field.obj "issue" "Issue" Field.named ~args:[ Field.arg "number" "Int!" Scalar.small_int number ] sel
 
 (** Returns a single issue-like object from the current repository by number.
 
 {ul
  {- [number]: The number for the issue to be returned.}} *)
 let issue_or_pull_request ~number (sel : ('a, Types.issue_or_pull_request) Selection.t) : ('a option, t) Selection.t =
-  Field.obj "issueOrPullRequest" "IssueOrPullRequest" Field.named ~args:[ Field.arg "number" "Int!" Scalar.int number ] sel
+  Field.obj "issueOrPullRequest" "IssueOrPullRequest" Field.named ~args:[ Field.arg "number" "Int!" Scalar.small_int number ] sel
 
 (** A list of issues that have been opened in the repository.
 
@@ -51,8 +51,8 @@ let issues ?order_by ?labels ?states ?after ?before ?first ?last (sel : ('a, Typ
         Field.opt "states" "[IssueState!]" (Jsont.list Issue_state.jsont) states;
         Field.opt "after" "String" Jsont.string after;
         Field.opt "before" "String" Jsont.string before;
-        Field.opt "first" "Int" Jsont.int first;
-        Field.opt "last" "Int" Jsont.int last;
+        Field.opt "first" "Int" Scalar.small_int first;
+        Field.opt "last" "Int" Scalar.small_int last;
       ]
     sel
 
@@ -69,7 +69,7 @@ let name_with_owner : (string, t) Selection.t =
 {ul
  {- [number]: The number for the pull request to be returned.}} *)
 let pull_request ~number (sel : ('a, Types.pull_request) Selection.t) : ('a option, t) Selection.t =
-  Field.obj "pullRequest" "PullRequest" Field.named ~args:[ Field.arg "number" "Int!" Scalar.int number ] sel
+  Field.obj "pullRequest" "PullRequest" Field.named ~args:[ Field.arg "number" "Int!" Scalar.small_int number ] sel
 
 (** A list of pull requests that have been opened in the repository.
 
@@ -94,14 +94,14 @@ let pull_requests ?states ?labels ?head_ref_name ?base_ref_name ?order_by ?after
         Field.opt "orderBy" "IssueOrder" Input.jsont (order_by : Types.issue_order option);
         Field.opt "after" "String" Jsont.string after;
         Field.opt "before" "String" Jsont.string before;
-        Field.opt "first" "Int" Jsont.int first;
-        Field.opt "last" "Int" Jsont.int last;
+        Field.opt "first" "Int" Scalar.small_int first;
+        Field.opt "last" "Int" Scalar.small_int last;
       ]
     sel
 
 (** Returns a count of how many stargazers there are on this object *)
-let stargazer_count : (int64, t) Selection.t =
-  Field.scalar "stargazerCount" "Int" Field.(non_null named) Scalar.int
+let stargazer_count : (int, t) Selection.t =
+  Field.scalar "stargazerCount" "Int" Field.(non_null named) Scalar.small_int
 
 (** The HTTP URL for this repository *)
 let url : (Types.uri, t) Selection.t =

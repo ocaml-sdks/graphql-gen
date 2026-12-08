@@ -7,8 +7,9 @@ First release. These packages were part of
   `let+` and `and+`, and printed as one document with typed variables,
   fields of equal arguments merged and the others aliased. Type
   conditions, connections, and errors routed to the field they concern.
-  Codecs of GraphQL's scalars: `Int` and `BigInt` as `int64`, `DateTime`
-  and `Date` as Ptime values. A field renders its arguments when the
+  Codecs of GraphQL's scalars: `Int` and `BigInt` as `int64`, `Int`
+  also as an `int` that fails beyond `max_int`, `DateTime` and `Date` as
+  Ptime values. A field renders its arguments when the
   query is built, so that js_of_ocaml and wasm_of_ocaml leave out the
   fields a program does not use. It depends only on jsont and ptime. Its
   error messages are plain text, without the ANSI escapes that jsont adds
@@ -20,7 +21,9 @@ First release. These packages were part of
   objects' `make` and `clear_<field>`, interfaces' and unions' type
   conditions, Relay connections, descriptions as documentation and
   deprecations as alerts. Profiles map the custom scalars of GitHub and
-  of Cloudflare's Analytics API. `--keep` writes only the types that a
+  of Cloudflare's Analytics API, and say which integers are small enough
+  for an `int`, by name: page sizes, and with GitHub's, every integer but
+  ids, sizes in bytes and amounts in cents. `--keep` writes only the types that a
   list of types and fields reaches. Enum codecs are built on first use,
   so that js_of_ocaml and wasm_of_ocaml leave out those a program does
   not use. The GitHub types of the tests are now generated from a part
@@ -30,5 +33,5 @@ First release. These packages were part of
   API's retry rules recognise rate limits reported in a 200 response, as
   GitHub, Linear and Shopify do. Connections are followed page by page.
   Queries are paced as reads, and mutations as mutations. With the pacing
-  of openapi-gen's `github` profile, queries go up to four at once, and
+  of the GitHub SDK, queries go up to four at once, and
   mutations one at a time and a second apart.

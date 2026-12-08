@@ -27,7 +27,7 @@ of the repository ocaml/dune:
 [let+] and [and+] combine them into a pair. [q] applies it to each issue
 of the repository. [Query.request q] prints the document to send, and
 [Query.decode q] reads the response into a value of type
-[(int64 * string) list option]. The option is there because GitHub's
+[(int * string) list option]. The option is there because GitHub's
 schema lets the field [repository] be [null].
 
 Each GraphQL type of an API needs an OCaml module with one value per

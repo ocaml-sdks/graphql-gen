@@ -63,7 +63,8 @@ let viewer_login client =
 
 `Github_v4` describes the API for the runner: GitHub's base URL, a token
 from `GITHUB_TOKEN`, GitHub's retry rules, and a pacing. The pacing is
-that of openapi-gen's `github` profile: at most four requests at once,
+that of the [GitHub SDK](https://github.com/ocaml-sdks/github): at most
+four requests at once,
 and mutations one at a time and a second apart. A GraphQL query, though
 sent with `POST`, does not count as a mutation.
 `Graphql_select_openapi.classify` adds the rate limits that GraphQL

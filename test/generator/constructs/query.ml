@@ -20,7 +20,7 @@ let things ~limit ~(filter : Types.thing_filter) ?order_by (sel : ('a, Types.thi
   Field.obj "things" "Thing" Field.(non_null (list (non_null named)))
     ~args:
       [
-        Field.arg "limit" "uint64!" Jsont.int limit;
+        Field.arg "limit" "uint64!" Scalar.small_int limit;
         Field.arg "filter" "ThingFilter!" Input.jsont filter;
         Field.opt "orderBy" "[ThingOrder!]" (Jsont.list Thing_order.jsont) order_by;
       ]

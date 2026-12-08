@@ -9,7 +9,7 @@ replies:
   errors: error HTTP 200, unexpected response: GraphQL errors: Field 'stars' doesn't exist on type 'Repository' (undefinedField) at query.repository.stars
     Field 'stars' doesn't exist on type 'Repository' (undefinedField) at query.repository.stars, locations [1:70], extensions {"code":"undefinedField","typeName":"Repository","fieldName":"stars"}
   no data, no errors: error HTTP 200, unexpected response: GraphQL response without data or errors
-classification (the github profile's rules: Graphql.classify):
+classification (GitHub's rules: Graphql.classify):
   RATE_LIMITED, reset in 2 min: rate limit (delay 121s, reset 2023-11-14T22:15:20Z); HTTP 200, unexpected response: GraphQL errors: API rate limit exceeded for user ID 1. (RATE_LIMITED) (rate limited; resets at 2023-11-14T22:15:20Z; retry after 121s)
   RATE_LIMITED, no headers: rate limit (delay -, reset -); HTTP 200, unexpected response: GraphQL errors: API rate limit exceeded for user ID 1. (RATE_LIMITED) (rate limited)
   an error, remaining 0: rate limit (delay 31s, reset 2023-11-14T22:13:50Z); HTTP 200, unexpected response: GraphQL errors: Something went wrong (rate limited; resets at 2023-11-14T22:13:50Z; retry after 31s)

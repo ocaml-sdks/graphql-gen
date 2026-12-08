@@ -35,8 +35,8 @@ let labels ?after ?before ?first ?last (sel : ('a, Types.label_connection) Selec
       [
         Field.opt "after" "String" Jsont.string after;
         Field.opt "before" "String" Jsont.string before;
-        Field.opt "first" "Int" Jsont.int first;
-        Field.opt "last" "Int" Jsont.int last;
+        Field.opt "first" "Int" Scalar.small_int first;
+        Field.opt "last" "Int" Scalar.small_int last;
       ]
     sel
 
@@ -45,8 +45,8 @@ let merged : (bool, t) Selection.t =
   Field.scalar "merged" "Boolean" Field.(non_null named) Jsont.bool
 
 (** Identifies the pull request number. *)
-let number : (int64, t) Selection.t =
-  Field.scalar "number" "Int" Field.(non_null named) Scalar.int
+let number : (int, t) Selection.t =
+  Field.scalar "number" "Int" Field.(non_null named) Scalar.small_int
 
 (** The repository associated with this node. *)
 let repository (sel : ('a, Types.repository) Selection.t) : ('a, t) Selection.t =

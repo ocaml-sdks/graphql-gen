@@ -8,5 +8,5 @@ type t = Types.label_connection
 (* [nodes] and [pageInfo] are Connection's: [Connection.nodes], [Connection.page_info]. *)
 
 (** Identifies the total count of items in the connection. *)
-let total_count : (int64, t) Selection.t =
-  Field.scalar "totalCount" "Int" Field.(non_null named) Scalar.int
+let total_count : (int, t) Selection.t =
+  Field.scalar "totalCount" "Int" Field.(non_null named) Scalar.small_int
