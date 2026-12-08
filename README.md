@@ -101,7 +101,7 @@ let two_repositories =
 
 module Graphql = Graphql_select_openapi.Make (Github.Runner)
 
-let fetch client = Graphql.run client (Graphql_select_openapi.Query.op two_repositories)
+let fetch client = Graphql.query client two_repositories
 ```
 
 This sends one document, which asks for both repositories, and decodes
@@ -121,7 +121,7 @@ page:
 let issue_titles client =
   let open Lwt.Syntax in
   let q = Query.repository ~owner:"ocaml" ~name:"dune" (Repository.issues_paged ~first:100 Issue.title) in
-  let* r = Graphql.run client (Graphql_select_openapi.Query.op q) in
+  let* r = Graphql.query client q in
   match r with
   | Error e -> Lwt.return (Error e)
   | Ok None -> Lwt.return (Ok [])

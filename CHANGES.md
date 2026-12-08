@@ -37,7 +37,9 @@ First release. These packages were part of
   API's retry rules recognise rate limits reported in a 200 response, as
   GitHub, Linear and Shopify do. Connections are followed page by page,
   in documents written by hand (`fold_connection`) and in typed queries
-  (`fold_pages`, and `fold_page` and `drain` for a `Page.t`).
+  (`fold_pages`, and `fold_page` and `drain` for a `Page.t`). A runner's
+  `Make` sends a typed query with `query client q`, and a mutation with
+  `mutation client m`.
   Queries are paced as reads, and mutations as mutations. With the pacing
   of the GitHub SDK, queries go up to four at once, and
   mutations one at a time and a second apart.

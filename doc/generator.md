@@ -144,8 +144,9 @@ optional unless the schema requires them. The values follow the schema:
   root field `node(id: ID!)` finds by its `id`. So the objects that have
   such variants are those that have an `id` of type `ID!` and implement
   the interface that `node` returns, `Node` in GitHub's schema. A schema
-  without `node`, such as Cloudflare's, has variants under `Query`
-  only. Deprecated connection fields have none.
+  with connections but without `node`, such as Linear's or GitLab's, has
+  variants under `Query` only. So does a keep list that leaves out the
+  field `node` of `Query`. Deprecated connection fields have none.
 
 These pieces combine as in the README:
 
@@ -193,8 +194,8 @@ natively, on an 8-core machine:
 
 | | GitHub | Cloudflare | Cloudflare, kept part |
 |---|---|---|---|
-| Modules written | 1,866 | 2,262 | 36 |
-| Lines of OCaml | 78,600 | 354,000 | 2,700 |
+| Modules written | 1,867 | 2,262 | 36 |
+| Lines of OCaml | 81,200 | 354,000 | 2,700 |
 | Generation | 0.5 s | 1.9 s | 0.4 s |
 | Build, bytecode and native | 2 min 52 s (9 min 25 s of CPU) | 5 min 21 s (22 min 31 s of CPU) | 0.7 s |
 | Installed size | 56 MiB | 282 MiB | 1.8 MiB |

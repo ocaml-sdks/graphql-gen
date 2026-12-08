@@ -323,8 +323,8 @@ let () =
   print_endline "== a mutation, run";
   let star id = Mutation.add_star ~input:(Add_star_input.make ~starrable_id:(Id.of_string id) ()) Add_star_payload.client_mutation_id in
   match
-    Run.run {|{"data":{"addStar_1":{"clientMutationId":null},"addStar_2":{"clientMutationId":"m"}}}|}
-      (O.Mutation.op (let+ a = star "R_1" and+ b = star "R_1" in (a, b)))
+    Run.mutation {|{"data":{"addStar_1":{"clientMutationId":null},"addStar_2":{"clientMutationId":"m"}}}|}
+      (let+ a = star "R_1" and+ b = star "R_1" in (a, b))
   with
   | Ok (a, b) -> Printf.printf "  ok: %s, %s\n" (Option.value (Option.join a) ~default:"-") (Option.value (Option.join b) ~default:"-")
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
@@ -483,7 +483,7 @@ let () =
           (labels_json [ "f" ] ~next:(true, "L1"));
       ]
   in
-  match Run_script.run client (O.Query.op issues) with
+  match Run_script.query client issues with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (id, issues)) -> (
@@ -505,7 +505,7 @@ let () =
   let vanished title answer =
     Printf.printf "==== %s\n" title;
     let client = Script.client ~quiet:true [ first_issues; answer ] in
-    match Run_script.run client (O.Query.op issues) with
+    match Run_script.query client issues with
     | Error e -> Format.printf "  error: %a@." O.pp_failure e
     | Ok None -> print_endline "  no repository"
     | Ok (Some (_, issues)) -> (
@@ -534,7 +534,7 @@ let () =
         {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"opam"}],"pageInfo":{"hasNextPage":false,"endCursor":"S3"}}}}|};
       ]
   in
-  match Run_script.run client (O.Query.op names) with
+  match Run_script.query client names with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok page -> (
       match Run_script.drain client page with

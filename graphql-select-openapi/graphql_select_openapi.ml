@@ -90,6 +90,10 @@ let result = function
 module Make (Runner : R.RUNNER) = struct
   let ( let* ) = Runner.Io.bind
   let run client op = Runner.Io.map result (Runner.run client op)
+  let query client ?base_url ?path ?compact ?operation_name q = run client (Query.op ?base_url ?path ?compact ?operation_name q)
+
+  let mutation client ?base_url ?path ?compact ?operation_name m =
+    run client (Mutation.op ?base_url ?path ?compact ?operation_name m)
 
   let fold_connection client ?base_url ?path ?operation_name ?(variables = []) ?(cursor = "after") ~query data ~connection
       f acc =
@@ -112,9 +116,9 @@ module Make (Runner : R.RUNNER) = struct
     in
     page (List.find_map (fun (k, v) -> if k = cursor then Jsont.Json.decode Jsont.string v |> Result.to_option else None) variables) acc
 
-  let fold_pages client ?base_url ?path ?compact ?operation_name ?after query f acc =
+  let fold_pages client ?base_url ?path ?compact ?operation_name ?after page_query f acc =
     let rec page after acc =
-      let* r = run client (Query.op ?base_url ?path ?compact ?operation_name (query after)) in
+      let* r = run client (Query.op ?base_url ?path ?compact ?operation_name (page_query after)) in
       match r with
       | Error e -> Runner.Io.return (Error e)
       | Ok (items, (info : S.Connection.page_info)) -> (
@@ -131,7 +135,7 @@ module Make (Runner : R.RUNNER) = struct
       match p.next with
       | None -> Runner.Io.return (Ok acc)
       | Some q -> (
-          let* r = run client (Query.op ?base_url ?path ?compact ?operation_name q) in
+          let* r = query client ?base_url ?path ?compact ?operation_name q in
           match r with Error e -> Runner.Io.return (Error e) | Ok p -> go p acc)
     in
     go p acc

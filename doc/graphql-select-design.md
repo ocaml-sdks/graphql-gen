@@ -547,7 +547,7 @@ better than retries, which a client made with `~retry:no_retry`, such as
 send a single query, with no handler: it is
 `Graphql_select_openapi.Query.op` sent by the runner. It still merges
 the queries combined with `and+` at the root. That exists today as
-`Graphql_select_openapi.Make (Runner).run client (Query.op q)`, whose
+`Graphql_select_openapi.Make (Runner).query client q`, whose
 error type, `Graphql_select_openapi.failure`, adds the request's own
 failures to `Error.t`.
 

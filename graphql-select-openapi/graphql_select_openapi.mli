@@ -17,8 +17,7 @@
       module Graphql = Graphql_select_openapi.Make (Github.Runner)
 
       let login client : (string, Graphql_select_openapi.failure) result Lwt.t =
-        let query = Github_graphql.(Query.viewer User.login) in
-        Graphql.run client (Graphql_select_openapi.Query.op query)
+        Graphql.query client Github_graphql.(Query.viewer User.login)
     ]}
     [Github] is [Openapi_lwt.Make (Github_v4)], where [Github_v4] gives
     GitHub's base URL, credentials, retry rules and pacing, as
@@ -248,6 +247,28 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
   val run : Runner.client -> ('a, Graphql_select.Error.t) result Openapi_runtime.op -> ('a, failure) result Runner.Io.t
   (** [run client op] runs [op], made by {!Query.op} or {!Mutation.op},
       with the client [client], and gives its value or its failure. *)
+
+  val query :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a Graphql_select.Query.t ->
+    ('a, failure) result Runner.Io.t
+  (** [query client q] is [run client (Query.op q)]: it sends the query
+      [q], and gives its value or its failure. The optional arguments are
+      those of {!Query.op}. *)
+
+  val mutation :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a Graphql_select.Mutation.t ->
+    ('a, failure) result Runner.Io.t
+  (** [mutation client m] is [run client (Mutation.op m)]. *)
 
   val fold_connection :
     Runner.client ->
