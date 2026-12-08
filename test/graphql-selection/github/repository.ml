@@ -107,7 +107,7 @@ let stargazer_count : (int, t) Selection.t =
 let url : (Types.uri, t) Selection.t =
   Field.scalar "url" "URI" Field.(non_null named) Uri.jsont
 
-(** [issues] page by page: the page after the cursor [after], with the query that gets the next one. See {!Graphql_select.Page}.
+(** [issues] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}.
 
 {ul
  {- [order_by]: Ordering options for issues returned from the connection.}
@@ -118,7 +118,7 @@ let url : (Types.uri, t) Selection.t =
 let issues_paged ?order_by ?labels ?states ?after ?first (sel : ('a, Types.issue) Selection.t) : ('a Page.t, t) Selection.t =
   Page.field ~typename:"Repository" (fun after -> issues ?order_by ?labels ?states ?after ?first (Connection.page sel)) after
 
-(** [pull_requests] page by page: the page after the cursor [after], with the query that gets the next one. See {!Graphql_select.Page}.
+(** [pull_requests] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}.
 
 {ul
  {- [states]: A list of states to filter the pull requests by.}

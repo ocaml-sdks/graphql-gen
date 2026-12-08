@@ -84,6 +84,6 @@ include (
       [@@ocaml.deprecated "Use allThings."]
     end)
 
-(** [all_things] page by page: the page after the cursor [after], with the query that gets the next one. See {!Graphql_select.Page}. *)
+(** [all_things] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}. *)
 let all_things_paged ?first ?after (sel : ('a, Types.thing) Selection.t) : ('a Page.t, Types.query) Selection.t =
   Page.root (fun after -> Connection.or_empty (all_things ?first ?after (Connection.page sel))) after

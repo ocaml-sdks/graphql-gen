@@ -68,7 +68,7 @@ let search ?after ?before ?first ?last ~query ~type_ (sel : ('a, Types.search_re
 let viewer (sel : ('a, Types.user) Selection.t) : ('a, Types.query) Selection.t =
   Field.obj "viewer" "User" Field.(non_null named) sel
 
-(** [search] page by page: the page after the cursor [after], with the query that gets the next one. See {!Graphql_select.Page}.
+(** [search] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}.
 
 {ul
  {- [after]: Returns the elements in the list that come after the specified cursor.}

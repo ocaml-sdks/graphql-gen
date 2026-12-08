@@ -338,7 +338,7 @@ let emit_paged ctx b ~self ~used ~parent ~plain (f : field) =
       [
         Printf.sprintf
           "[%s] page by page: the page after the cursor [%s], with the query that gets the next one. See \
-           {!Graphql_select.Page}."
+           {!Page}."
           plain after;
         list_doc (List.map (fun x -> (x.label, x.a.description)) xs);
       ]
