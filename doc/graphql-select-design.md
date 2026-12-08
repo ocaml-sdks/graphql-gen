@@ -82,7 +82,8 @@ reports in a 200 response: an error of type `RATE_LIMITED`, or errors
 with the header `x-ratelimit-remaining: 0`. It also knows Linear's and
 Shopify's codes. `Graphql_select_openapi.Make` follows a connection's
 pages by cursor: with `fold_connection` for documents written by hand,
-and with `fold_pages` for typed queries.
+with `fold_pages` for typed queries, and with `drain` for the pages that
+the `_paged` variants give.
 
 ```
  Executor (planned)          API modules (generated         .graphql front-end
@@ -412,38 +413,52 @@ map_p (fun i -> fetch_node i.id comments) bugs   (* round 2: one request *)
 
 ### Pagination
 
-Today, `Graphql_select_openapi.Make` has `fold_connection`, which
-follows one connection of a document written by hand, and `fold_pages`,
-which follows one connection of a typed query: the user writes a
-function from a cursor to the query of a page. Both send the whole
-query again with each new cursor, so that the other fields it selects
-are fetched again with each page. The plan is that a connection selected
-through a paging combinator decodes to a page that carries the query
-for the next one:
+`Graphql_select_openapi.Make` has `fold_connection`, which follows one
+connection of a document written by hand, and `fold_pages`, which
+follows one connection of a typed query: the user writes a function from
+a cursor to the query of a page. Both send the whole query again with
+each new cursor, so that the other fields it selects are fetched again
+with each page.
+
+A connection selected through a `_paged` variant decodes to a page that
+carries the query of the next one instead:
 
 ```ocaml
 type 'a Page.t = { items : 'a list; next : 'a Page.t Query.t option }
 
-val Page.drain : 'a Page.t -> 'a list   (* fetches the remaining pages *)
+val Make.drain : client -> 'a Page.t -> ('a list, failure) result io
 ```
 
-For a top-level connection, `next` repeats the query with a new cursor.
-For a nested connection, the next query is a `node(id: parent)` query
-that selects only that connection. This has three consequences:
+For a connection under `Query`, `next` repeats the field with a new
+cursor. For a connection under an object, the next query is a
+`node(id: parent)` query that selects only that connection. `next` is
+`None` when `hasNextPage` is false, when there is no cursor, or when
+the cursor is the one that the page was asked with, which would give the
+same page forever. This has three consequences:
 
 - **Paging lives on the parent field.** A connection's own selection
   cannot see its parent's ID. So the generator emits a paged variant of
   each connection field, such as `Repository.issues_paged`, which
-  implicitly selects the parent's `id`.
-- **Only under a `Node`.** The paged variant is generated only when the
-  parent type implements `Node`. Other parents keep the plain connection
-  field with manual cursors.
+  selects the parent's `id` too. It is the same field as
+  `Repository.id`, so that the two merge when both are selected.
+- **Only under a parent that `node` finds.** The variant is generated
+  under an object only when the schema has the root field
+  `node(id: ID!)`, the object implements the interface that it returns,
+  and the object has `id: ID!`. Other parents keep the plain connection
+  field with manual cursors. Linear and GitLab, below, have connections
+  but no `node`.
 - **Vanishing parents.** If the parent no longer exists when a next
-  query runs, `node` returns null. `drain` reports this as an error and
-  does not silently truncate the list.
+  query runs, `node` returns null. The query then fails, with the error
+  that explains the null if there is one, and so does a `node` of
+  another type: the list is never silently truncated.
+  `Make.fold_page` gives the failure after folding over the pages before
+  it.
 
-Draining many parents under `map_p` costs one request per page depth,
-not one per parent.
+`drain` runs the next queries one after the other, so that draining the
+labels of 50 issues costs a request for each issue whose labels do not
+fit in one page. The executor is to group them: draining many parents
+under `map_p` is then to cost one request per page depth, not one per
+parent.
 
 ### Mutations run in order, alone
 
@@ -538,7 +553,7 @@ failures to `Error.t`.
 
 js\_of\_ocaml and wasm\_of\_ocaml both support effects, and the handler
 is to work over Lwt, so Lwt and fetch users get `map_p` and
-`Page.drain` through the handler. A monadic `Batch.t` over the same
+the grouped `drain` through the handler. A monadic `Batch.t` over the same
 state machine is only needed for OCaml 4, if the executor is to support
 OCaml 4.
 
@@ -661,10 +676,11 @@ compare as follows:
 What this asks of the design:
 
 - **`Node` is a capability of the schema.** The generator is to emit
-  `fetch_node`, lookup batching and nested `Page.drain` only when the
-  schema has the `Node` interface and the root fields `node` and
-  `nodes`, as GitHub's and Shopify's do. Top-level pagination and root
-  merging work everywhere.
+  `fetch_node` and lookup batching only when the schema has the `Node`
+  interface and the root fields `node` and `nodes`, as GitHub's and
+  Shopify's do. It emits the paged variants of nested connections only
+  when the schema has `node`. Top-level pagination and root merging work
+  everywhere.
 - **The executor takes a provider policy**, a record of three hooks,
   instead of GitHub's rules:
   - *query decoration*, optional: GitHub adds `rateLimit`, and others add
@@ -735,6 +751,6 @@ What this asks of the design:
    every runner with the REST bindings' authentication, retries and
    pacing. What remains is `Client.run`, a thin layer over it.
 4. **Executor.** A state machine with an effect handler over any runner,
-   batched lookups by ID, `Page.drain`, splitting and tracking of rate
-   limits.
+   batched lookups by ID, the next pages of many parents in one request,
+   splitting and tracking of rate limits.
 5. **`.graphql` front-end.** Only if users ask for it.

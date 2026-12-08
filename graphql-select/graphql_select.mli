@@ -554,6 +554,63 @@ module Mutation : sig
   (** As {!Graphql_select.Query.prepare}. *)
 end
 
+(** Pages that know how to get the next one.
+
+    A connection gives a page of nodes at a time. The type modules have,
+    for each connection field whose next page a query can reach, a
+    variant of the field with [_paged] after its name. It gives the page
+    as a value of type ['a Page.t]: the nodes, and the query that gets the
+    next page, if there is one. For example, with GitHub's schema, the
+    titles of a repository's issues, and the names of each issue's labels:
+    {[
+      Query.repository ~owner:"ocaml" ~name:"dune"
+        (Repository.issues_paged ~first:50
+           (let+ title = Issue.title and+ labels = Issue.labels_paged ~first:10 Label.name in
+            (title, labels)))
+    ]}
+    The next query of a connection under an object selects that
+    connection alone, through the field [node] of the root type [Query],
+    with the object's [id]: an issue with more than 10 labels gets the rest
+    with a query of its own, without the repository's other issues. The
+    next query of a connection under [Query] selects that field again,
+    with the next cursor.
+
+    So a type module has [_paged] variants for the connection fields of
+    the object types that have an [id] that [Query.node] takes, and for
+    those of [Query]. The connection must take the arguments [first] and
+    [after]. [Graphql_select_openapi.Make.drain] runs the next queries
+    until the last page. *)
+module Page : sig
+  type 'a t = {
+    items : 'a list;  (** The page's nodes. *)
+    next : 'a t Query.t option;
+        (** The query that gets the next page, or [None] after the last
+            page. A page whose [endCursor] is the cursor that it was asked
+            with is the last too: asking again would give the same page
+            again. *)
+  }
+
+  (** {2 For the generated modules} *)
+
+  val field :
+    typename:string ->
+    (string option -> ('a list * Connection.page_info, 'k) Selection.t) ->
+    string option ->
+    ('a t, 'k) Selection.t
+  (** [field ~typename conn after] is the page that [conn after] selects
+      on an object of the type [typename], with the object's [id].
+      [conn cursor] is the connection field with the argument
+      [after: cursor] and the selection {!Connection.page}. The next page's
+      query is [node(id: ...) { ... on typename { conn cursor } }]. That
+      query fails when [node] is [null], or not of the type [typename]:
+      the object was deleted, or its [id] now names something else. *)
+
+  val root :
+    (string option -> ('a list * Connection.page_info, query) Selection.t) -> string option -> ('a t, query) Selection.t
+  (** [root conn after] is the page that [conn after] selects on [Query].
+      The next page's query is [conn cursor]. *)
+end
+
 (** {1 Defining fields}
 
     The modules of an API's types define their fields with these

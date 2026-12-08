@@ -406,3 +406,153 @@ module _ = struct
   let titles client =
     Run.fold_pages client open_issues (fun acc l -> Runner.Io.return (acc @ l)) []
 end
+
+(* Pages that carry the query of the next one (Graphql_select.Page), run:
+   a runner that prints each request, unless it is quiet, and answers with
+   the next of a list of responses. *)
+module Script = struct
+  module Io = Fake.Io
+
+  type client = { mutable answers : string list; quiet : bool }
+
+  let client ?(quiet = false) answers = { answers; quiet }
+
+  let request =
+    Jsont.Object.map (fun q v -> (q, v))
+    |> Jsont.Object.mem "query" Jsont.string ~enc:fst
+    |> Jsont.Object.mem "variables" (Jsont.Object.as_string_map Jsont.json) ~dec_absent:R.String_map.empty ~enc:snd
+    |> Jsont.Object.skip_unknown |> Jsont.Object.finish
+
+  let run (c : client) op =
+    let r = R.to_http ~base_url:"https://x" ~auth:(R.Headers []) op in
+    (match R.decode_json request (Option.get r.body) with
+    | Ok _ when c.quiet -> print_endline "  (a request)"
+    | Ok (query, variables) ->
+        print_request "request" { S.Request.query; variables = R.String_map.bindings variables; operation_name = None }
+    | Error e -> Printf.printf "  not a request: %s\n" e);
+    match c.answers with
+    | a :: l ->
+        c.answers <- l;
+        R.of_http op ~status:200 a
+    | [] -> R.of_http op ~status:200 {|{"errors":[{"message":"no answer left"}]}|}
+end
+
+module Run_script = O.Make (Script)
+
+let labels_json names ~next =
+  Printf.sprintf {|{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%S}}|}
+    (String.concat "," (List.map (Printf.sprintf {|{"name":%S}|}) names))
+    (fst next) (snd next)
+
+let issue_page issues ~next =
+  Printf.sprintf {|{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%S}}|}
+    (String.concat ","
+       (List.map
+          (fun (n, labels, next) -> Printf.sprintf {|{"number":%d,"id":"I_%d","labels":%s}|} n n (labels_json labels ~next))
+          issues))
+    (fst next) (snd next)
+
+(* A repository's issues, two at a time, with the labels of each issue, two
+   at a time. *)
+let issues =
+  Query.repository ~owner:"ocaml" ~name:"dune"
+    (let+ id = Repository.id
+     and+ issues =
+       Repository.issues_paged ~first:2
+         (let+ number = Issue.number and+ labels = Issue.labels_paged ~first:2 Label.name in
+          (number, labels))
+     in
+     (id, issues))
+
+let first_issues =
+  Printf.sprintf {|{"data":{"repository":{"id":"R_1","issues":%s}}}|}
+    (issue_page [ (1, [ "a"; "b" ], (true, "L2")); (2, [ "c" ], (false, "L1")) ] ~next:(true, "C2"))
+
+let () =
+  print_endline "==== pages under objects: the issues of a repository, and the labels of each";
+  let client =
+    Script.client
+      [
+        first_issues;
+        Printf.sprintf {|{"data":{"node":{"__typename":"Repository","id":"R_1","issues":%s}}}|}
+          (issue_page [ (3, [ "d" ], (true, "L1")) ] ~next:(false, "C3"));
+        Printf.sprintf {|{"data":{"node":{"__typename":"Issue","id":"I_1","labels":%s}}}|}
+          (labels_json [ "e" ] ~next:(false, "L3"));
+        (* The cursor that it was asked with: the last page. *)
+        Printf.sprintf {|{"data":{"node":{"__typename":"Issue","id":"I_3","labels":%s}}}|}
+          (labels_json [ "f" ] ~next:(true, "L1"));
+      ]
+  in
+  match Run_script.run client (O.Query.op issues) with
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Ok None -> print_endline "  no repository"
+  | Ok (Some (id, issues)) -> (
+      Printf.printf "  repository %s\n" (Id.to_string id);
+      match Run_script.drain client issues with
+      | Error e -> Format.printf "  error: %a@." O.pp_failure e
+      | Ok l ->
+          List.iter
+            (fun (n, labels) ->
+              match Run_script.drain client labels with
+              | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
+              | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+            l;
+          Printf.printf "  %d answers left\n" (List.length client.answers))
+
+(* The next page of a parent that has gone, or that is now something
+   else: the pages before it stay with the fold, and the fold fails. *)
+let () =
+  let vanished title answer =
+    Printf.printf "==== %s\n" title;
+    let client = Script.client ~quiet:true [ first_issues; answer ] in
+    match Run_script.run client (O.Query.op issues) with
+    | Error e -> Format.printf "  error: %a@." O.pp_failure e
+    | Ok None -> print_endline "  no repository"
+    | Ok (Some (_, issues)) -> (
+        let count acc l =
+          Printf.printf "  a page of %d issues\n" (List.length l);
+          acc + List.length l
+        in
+        match Run_script.fold_page client issues count 0 with
+        | Ok n -> Printf.printf "  ok? %d issues\n" n
+        | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+  in
+  vanished "the parent is null" {|{"data":{"node":null}}|};
+  vanished "the parent is null, with an error"
+    {|{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"message":"Could not resolve to a node with the global id of 'R_1'"}]}|};
+  vanished "the parent is of another type" {|{"data":{"node":{"__typename":"Issue"}}}|}
+
+let () =
+  print_endline "==== pages under Query";
+  let names =
+    Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY (Search_result_item.on_repository Repository.name)
+  in
+  let client =
+    Script.client
+      [
+        {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"dune"},{"__typename":"Issue"}],"pageInfo":{"hasNextPage":true,"endCursor":"S2"}}}}|};
+        {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"opam"}],"pageInfo":{"hasNextPage":false,"endCursor":"S3"}}}}|};
+      ]
+  in
+  match Run_script.run client (O.Query.op names) with
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Ok page -> (
+      match Run_script.drain client page with
+      | Ok l -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"(not a repository)") l))
+      | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+
+(* The examples of Graphql_select.Page and of drain, in the interfaces,
+   compiled. *)
+module _ = struct
+  [@@@warning "-32"]
+
+  module Run = Run_script
+
+  let issues_and_labels =
+    Query.repository ~owner:"ocaml" ~name:"dune"
+      (Repository.issues_paged ~first:50
+         (let+ title = Issue.title and+ labels = Issue.labels_paged ~first:10 Label.name in
+          (title, labels)))
+
+  let label_names client (labels : string Graphql_select.Page.t) = Run.drain client labels
+end

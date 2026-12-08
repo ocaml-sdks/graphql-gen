@@ -10,8 +10,13 @@ type any
 
 type shape
 type thing
+type page_info
 type list_2
 type search_result
+
+(* Connections. *)
+
+type thing_connection = (thing, [ `ThingConnection ]) Graphql_select.connection
 
 (* Enums. *)
 

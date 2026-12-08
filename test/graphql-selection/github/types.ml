@@ -18,6 +18,7 @@ type page_info
 type pull_request
 type rate_limit
 type repository
+type search_result_item
 type starrable
 type user
 
@@ -26,6 +27,7 @@ type user
 type issue_connection = (issue, [ `IssueConnection ]) Graphql_select.connection
 type label_connection = (label, [ `LabelConnection ]) Graphql_select.connection
 type pull_request_connection = (pull_request, [ `PullRequestConnection ]) Graphql_select.connection
+type search_result_item_connection = (search_result_item, [ `SearchResultItemConnection ]) Graphql_select.connection
 
 (* Enums. *)
 
@@ -33,6 +35,7 @@ type issue_order_field = [ `CREATED_AT | `UPDATED_AT | `COMMENTS | `Unknown of s
 type issue_state = [ `OPEN | `CLOSED | `Unknown of string ]
 type order_direction = [ `ASC | `DESC | `Unknown of string ]
 type pull_request_state = [ `OPEN | `CLOSED | `MERGED | `Unknown of string ]
+type search_type = [ `ISSUE | `ISSUE_ADVANCED | `ISSUE_SEMANTIC | `ISSUE_HYBRID | `REPOSITORY | `USER | `DISCUSSION | `Unknown of string ]
 
 (* Custom scalars. *)
 

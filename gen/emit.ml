@@ -18,12 +18,13 @@ let reserved_types =
 (* Module names that the generated code uses, or that would hide a module
    of the standard library from a program that opens the library. *)
 let reserved_modules =
-  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Id"; "Field"; "Input"; "Scalar"; "Response"; "Error";
-    "Request"; "Graphql_select"; "Jsont"; "Ptime"; "Stdlib"; "Option"; "List"; "String"; "Int"; "Int32"; "Int64";
-    "Float"; "Bool"; "Fun"; "Format"; "Printf"; "Array"; "Seq"; "Result"; "Char"; "Bytes"; "Buffer"; "Hashtbl";
-    "Map"; "Set"; "Lazy"; "Printexc"; "Sys"; "Unit"; "Uchar"; "Obj"; "Gc"; "Either"; "Atomic"; "Domain"; "Effect";
-    "Filename"; "Lexing"; "Parsing"; "Queue"; "Stack"; "Random"; "Scanf"; "Stream"; "Weak"; "Complex"; "Digest";
-    "Marshal"; "Oo"; "Callback"; "Ephemeron"; "Nativeint"; "Mutex"; "Condition"; "Semaphore"; "Thread"; "Unix" ]
+  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Id"; "Field"; "Input"; "Scalar"; "Response";
+    "Error"; "Request"; "Graphql_select"; "Jsont"; "Ptime"; "Stdlib"; "Option"; "List"; "String"; "Int"; "Int32";
+    "Int64"; "Float"; "Bool"; "Fun"; "Format"; "Printf"; "Array"; "Seq"; "Result"; "Char"; "Bytes"; "Buffer";
+    "Hashtbl"; "Map"; "Set"; "Lazy"; "Printexc"; "Sys"; "Unit"; "Uchar"; "Obj"; "Gc"; "Either"; "Atomic"; "Domain";
+    "Effect"; "Filename"; "Lexing"; "Parsing"; "Queue"; "Stack"; "Random"; "Scanf"; "Stream"; "Weak"; "Complex";
+    "Digest"; "Marshal"; "Oo"; "Callback"; "Ephemeron"; "Nativeint"; "Mutex"; "Condition"; "Semaphore"; "Thread";
+    "Unix" ]
 
 type ctx = {
   profile : Profile.t;
@@ -245,6 +246,7 @@ let deprecated_item b ~doc ~reason ~name ~ty text =
     (String.concat "\n    " (String.split_on_char '\n' text))
     before name ty after reason
 
+(* Emits the value of the field [f], and gives its name. *)
 let emit_field ctx b ~self ~used (f : field) =
   let name = uniq !used (N.value_name f.name) in
   used := name :: !used;
@@ -265,7 +267,7 @@ let emit_field ctx b ~self ~used (f : field) =
     | None -> item b ~doc ~deprecation:None text
     | Some reason -> deprecated_item b ~doc ~reason ~name ~ty text
   in
-  match kind ctx n with
+  (match kind ctx n with
   | Object | Interface | Union ->
       let target = phantom ctx n in
       let result = Printf.sprintf "(%s, %s) Selection.t" (output "'a" f.typ) self in
@@ -281,7 +283,76 @@ let emit_field ctx b ~self ~used (f : field) =
       emit
         ~ty:(sig_params ^ (if optional then "unit -> " else "") ^ result)
         (Printf.sprintf "let %s %s%s: %s =\n  Field.scalar %S %S %s%s %s" name params unit result f.name n
-           (typ_expr f.typ) args_expr codec)
+           (typ_expr f.typ) args_expr codec));
+  name
+
+(* ---------------------------------------------------------------------- *)
+(* Pages *)
+
+(* The interface that the root field [node(id: ID!)] gives, if the schema
+   has that field: an object that implements it, with an [id: ID!], can be
+   fetched again by its [id], and so can the next pages of its
+   connections. *)
+let node_interface ctx =
+  match Option.bind ctx.schema.query (Hashtbl.find_opt ctx.types) with
+  | None -> None
+  | Some q -> (
+      match List.find_opt (fun (f : field) -> f.name = "node") q.fields with
+      | Some { args = [ { name = "id"; typ = Non_null (Named "ID"); _ } ]; typ = Named i; deprecated = None; _ }
+        when kind ctx i = Interface ->
+          Some i
+      | _ -> None)
+
+let refetchable ctx (t : full_type) =
+  t.kind = Object
+  && (match node_interface ctx with Some i -> List.mem i t.interfaces | None -> false)
+  && List.exists (fun (f : field) -> f.name = "id" && f.typ = Non_null (Named "ID") && f.args = []) t.fields
+
+(* A connection field that takes [first] and [after: String], and is not
+   deprecated: a variant that calls a deprecated value would trigger the
+   alert in the generated code. *)
+let pageable ctx (f : field) =
+  f.deprecated = None
+  && (match f.typ with Named n | Non_null (Named n) -> Hashtbl.mem ctx.connections n | _ -> false)
+  && List.exists (fun (a : input_value) -> a.name = "first") f.args
+  && List.exists (fun (a : input_value) -> a.name = "after" && a.typ = Named "String") f.args
+
+(* The [_paged] variant of the connection field [f], whose value is
+   [plain], on an object of type [parent], or on the root of queries if
+   [parent] is [None]. It takes the field's arguments but [before] and
+   [last], which page backwards. *)
+let emit_paged ctx b ~self ~used ~parent ~plain (f : field) =
+  let name = uniq !used (N.value_name f.name ^ "_paged") in
+  used := name :: !used;
+  let sel = uniq (List.map (fun (a : input_value) -> N.value_name a.name) f.args) "sel" in
+  let xs = List.filter (fun x -> x.a.name <> "before" && x.a.name <> "last") (args ctx ~avoid:[ sel ] f.args) in
+  let after = (List.find (fun x -> x.a.name = "after") xs).label in
+  let params = String.concat "" (List.map (fun x -> param x ^ " ") xs) in
+  let call = String.concat "" (List.map (fun x -> (if x.required then "~" else "?") ^ x.label ^ " ") xs) in
+  let node = phantom ctx (Hashtbl.find ctx.connections (named f.typ)) in
+  let page = Printf.sprintf "%s %s(Connection.page %s)" plain call sel in
+  let page = match f.typ with Non_null _ -> page | _ -> Printf.sprintf "Connection.or_empty (%s)" page in
+  let make = match parent with Some p -> Printf.sprintf "Page.field ~typename:%S" p | None -> "Page.root" in
+  let doc =
+    join
+      [
+        Printf.sprintf
+          "[%s] page by page: the page after the cursor [%s], with the query that gets the next one. See \
+           {!Graphql_select.Page}."
+          plain after;
+        list_doc (List.map (fun x -> (x.label, x.a.description)) xs);
+      ]
+  in
+  item b ~doc ~deprecation:None
+    (Printf.sprintf "let %s %s(%s : ('a, %s) Selection.t) : ('a Page.t, %s) Selection.t =\n  %s (fun %s -> %s) %s" name
+       params sel node self make after page after)
+
+(* The fields [fields] of a type, and then the [_paged] variants of its
+   connection fields, so that a variant never takes the name of a field. *)
+let emit_fields ctx b ~self ~used ~paged ~parent fields =
+  let names = List.map (emit_field ctx b ~self ~used) fields in
+  if paged then
+    List.iter2 (fun (f : field) plain -> if pageable ctx f then emit_paged ctx b ~self ~used ~parent ~plain f) fields names
 
 (* ---------------------------------------------------------------------- *)
 (* Modules *)
@@ -307,7 +378,7 @@ let type_module ctx (t : full_type) =
   if conn then
     Buffer.add_string b "(* [nodes] and [pageInfo] are Connection's: [Connection.nodes], [Connection.page_info]. *)\n";
   let used = ref [] in
-  List.iter (emit_field ctx b ~self:"t" ~used) fields;
+  emit_fields ctx b ~self:"t" ~used ~paged:(refetchable ctx t) ~parent:(Some t.name) fields;
   List.iter
     (fun p ->
       let name = uniq !used ("on_" ^ N.value_name p) in
@@ -347,7 +418,7 @@ let root_module ctx (t : full_type) ~m ~phantom:ph ~what =
   module_doc b (join [ Printf.sprintf "The root of %s, [%s]." what t.name; Option.value (md t.description) ~default:"" ]);
   Printf.bprintf b "open Graphql_select\ninclude Graphql_select.%s\n" m;
   let used = ref [ "request"; "decode"; "prepare" ] in
-  List.iter (emit_field ctx b ~self:ph ~used) t.fields;
+  emit_fields ctx b ~self:ph ~used ~paged:(m = "Query") ~parent:None t.fields;
   Buffer.contents b
 
 (* An enum's or custom scalar's codec, built on first use: [Jsont.rec']
@@ -484,5 +555,7 @@ let files profile (schema : schema) =
   @ root schema.query "Query" "queries"
   @ root schema.mutation "Mutation" "mutations"
   @ [ ("selection.ml", "include Graphql_select.Selection\n"); ("id.ml", "include Graphql_select.Id\n") ]
-  @ (if Hashtbl.length ctx.connections > 0 then [ ("connection.ml", "include Graphql_select.Connection\n") ] else [])
+  @ (if Hashtbl.length ctx.connections > 0 then
+       [ ("connection.ml", "include Graphql_select.Connection\n"); ("page.ml", "include Graphql_select.Page\n") ]
+     else [])
   @ List.sort (fun (a, _) (b, _) -> compare a b) modules

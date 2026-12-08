@@ -3,8 +3,10 @@
    The schema's roots are named Root and Mut, its scalars are Cloudflare's
    (uint64 an int64, and a small [limit] an int), and it has a deprecated
    field, an interface, a union, an enum with lower-case values and one
-   named Unknown, nested lists, a nesting input object, and names that
-   would clash. *)
+   named Unknown, nested lists, a nesting input object, names that would
+   clash, and connections: one under the root, one deprecated, and one
+   under an object that the root cannot fetch, which has no [_paged]
+   variant since the schema has no [node] field. *)
 
 open Constructs
 open Selection
@@ -103,3 +105,26 @@ let () =
   print_request
     (Mutation.request
        (Mutation.rename ~input:Rename_input.(make ~id:(Id.of_string "t1") ~name:"new" () |> clear_note) Thing.name))
+
+(* A connection of the root that may be null, page by page: null is an
+   empty page, the last one. *)
+let () =
+  print_endline "== pages under the root";
+  let q = Query.all_things_paged ~first:2 Thing.name in
+  print_request (Query.request q);
+  List.iter
+    (fun body ->
+      match decode q body with
+      | Error e -> Format.printf "failed: %a@." Graphql_select.Error.pp e
+      | Ok (p : _ Page.t) ->
+          Printf.printf "[%s], %s\n" (String.concat ", " p.items)
+            (match p.next with
+            | None -> "the last page"
+            | Some next -> (
+                match List.assoc_opt "after" (Query.request next).variables with
+                | Some a -> "next after " ^ Result.get_ok (Jsont_bytesrw.encode_string Jsont.json a)
+                | None -> "next?")))
+    [
+      {|{"data":{"allThings":{"nodes":[{"name":"one"},{"name":"two"}],"pageInfo":{"hasNextPage":true,"endCursor":"c2"}}}}|};
+      {|{"data":{"allThings":null}}|};
+    ]

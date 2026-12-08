@@ -124,4 +124,21 @@ module Make (Runner : R.RUNNER) = struct
           | _ -> Runner.Io.return (Ok acc))
     in
     page after acc
+
+  let fold_page client ?base_url ?path ?compact ?operation_name (p : _ S.Page.t) f acc =
+    let rec go (p : _ S.Page.t) acc =
+      let* acc = f acc p.items in
+      match p.next with
+      | None -> Runner.Io.return (Ok acc)
+      | Some q -> (
+          let* r = run client (Query.op ?base_url ?path ?compact ?operation_name q) in
+          match r with Error e -> Runner.Io.return (Error e) | Ok p -> go p acc)
+    in
+    go p acc
+
+  let drain client ?base_url ?path ?compact ?operation_name p =
+    let* r =
+      fold_page client ?base_url ?path ?compact ?operation_name p (fun acc l -> Runner.Io.return (List.rev_append l acc)) []
+    in
+    Runner.Io.return (Result.map List.rev r)
 end

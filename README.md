@@ -76,7 +76,8 @@ when there are errors. `op` returns both, a partial result when there
 are both. A response with errors and no data fails, and
 `Graphql_select_openapi.errors` gives its errors.
 `Graphql_select_openapi.Make (Runner)` follows a connection's pages,
-with `fold_connection`, and those of a typed query with `fold_pages`.
+with `fold_connection`, and those of a typed query with `drain`, as the
+next section shows.
 
 ## Typed queries
 
@@ -107,6 +108,34 @@ This sends one document, which asks for both repositories, and decodes
 the response into a pair. `Github_graphql` is the library of
 `test/graphql-selection/github`, which graphql-gen generated from a part
 of GitHub's schema: see [Generating the modules](doc/generator.md).
+
+### Pages
+
+A connection gives a page of nodes at a time. Each connection field
+that a query can page through has a variant whose name ends in `_paged`,
+such as `Repository.issues_paged`. It gives the page's nodes and the
+query of the next page, and `drain` runs these queries until the last
+page:
+
+```ocaml
+let issue_titles client =
+  let open Lwt.Syntax in
+  let q = Query.repository ~owner:"ocaml" ~name:"dune" (Repository.issues_paged ~first:100 Issue.title) in
+  let* r = Graphql.run client (Graphql_select_openapi.Query.op q) in
+  match r with
+  | Error e -> Lwt.return (Error e)
+  | Ok None -> Lwt.return (Ok [])
+  | Ok (Some page) -> Graphql.drain client page
+```
+
+The next query of a connection under an object asks for that connection
+alone. GitHub's root field `node` finds the object again by its `id`,
+which the variant selects with the page. So with `Issue.labels_paged`
+inside `Repository.issues_paged`, each issue has its own page of labels,
+and the next pages of an issue's labels come without the repository's
+other issues. Draining them costs a request for each issue that has more
+labels than its first page holds: the requests of several issues are
+not grouped into one yet.
 
 ## Documentation
 

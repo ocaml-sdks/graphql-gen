@@ -49,3 +49,18 @@ mutation($input: RenameInput!) {
   }
 }
   $input = {"id":"t1","name":"new","note":null}
+== pages under the root
+query($first: Int) {
+  allThings(first: $first) {
+    nodes {
+      name
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $first = 2
+[one, two], next after "c2"
+[], the last page

@@ -893,3 +893,36 @@ module Mutation = Root (struct
 
   let mutation = true
 end)
+
+module Page = struct
+  type 'a t = { items : 'a list; next : 'a t Query.t option }
+
+  (* The cursor of the next page: none when the page says that it is the
+     last, or when it gives back the cursor that it was asked for, which
+     would ask for the same page forever. *)
+  let next_cursor after (info : Connection.page_info) =
+    match info with { has_next_page = true; end_cursor = Some c } when Some c <> after -> Some c | _ -> None
+
+  (* The same field as the [id] of the generated modules, so that the two
+     merge when both are selected. *)
+  let id () = Field.scalar "id" "ID" Field.(non_null named) Id.jsont
+
+  let rec field ~typename conn after =
+    Selection.map
+      (fun (id, (items, info)) -> { items; next = Option.map (node ~typename conn id) (next_cursor after info) })
+      (Selection.both (id ()) (conn after))
+
+  (* A parent that has gone, or that is now of another type, fails the
+     query: reading it as the end of the connection would drop its nodes
+     without a word. *)
+  and node ~typename conn id cursor =
+    Selection.required
+      (Field.obj "node" "Node" Field.named
+         ~args:[ Field.arg "id" "ID!" Id.jsont id ]
+         (Selection.required (Field.on typename [ typename ] (field ~typename conn (Some cursor)))))
+
+  let rec root conn after =
+    Selection.map
+      (fun (items, info) -> { items; next = Option.map (fun c -> root conn (Some c)) (next_cursor after info) })
+      (conn after)
+end

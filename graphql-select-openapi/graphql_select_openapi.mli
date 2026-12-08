@@ -322,4 +322,40 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       fields it selects are fetched again with each page. The first
       failure stops the fold, and gives the failure, as {!run} does.
       The other optional arguments are those of {!Query.op}. *)
+
+  val fold_page :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a Graphql_select.Page.t ->
+    ('acc -> 'a list -> 'acc Runner.Io.t) ->
+    'acc ->
+    ('acc, failure) result Runner.Io.t
+  (** [fold_page client page f acc] folds [f] over the nodes of [page],
+      then over those of the next pages, which it gets one after the
+      other with the queries of {!Graphql_select.Page.t}, starting from
+      [acc]. The first failure stops the fold, and gives the failure, as
+      {!run} does: [f] has seen the pages before it. The optional arguments
+      are those of {!Query.op}. *)
+
+  val drain :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a Graphql_select.Page.t ->
+    ('a list, failure) result Runner.Io.t
+  (** [drain client page] is the nodes of [page] and of the pages after
+      it, in order, as {!fold_page} gets them. For example, the names of
+      all the labels of an issue, from the page that a query got with
+      [Issue.labels_paged ~first:100 Label.name]:
+      {[
+        let label_names client (labels : string Graphql_select.Page.t) = Run.drain client labels
+      ]}
+      Each page of a connection under an object costs a request: draining
+      the labels of 50 issues sends at least one request for each issue
+      that has more labels than the first page holds. *)
 end

@@ -55,3 +55,35 @@ include (
 
 let shape ~sides (sel : ('a, Types.shape) Selection.t) : ('a option, Types.query) Selection.t =
   Field.obj "shape" "Shape" Field.named ~args:[ Field.arg "sides" "uint64!" Scalar.int sides ] sel
+
+(** A connection under the root, which may be null. *)
+let all_things ?first ?after ?before ?last (sel : ('a, Types.thing_connection) Selection.t) : ('a option, Types.query) Selection.t =
+  Field.obj "allThings" "ThingConnection" Field.named
+    ~args:
+      [
+        Field.opt "first" "Int" Scalar.small_int first;
+        Field.opt "after" "String" Jsont.string after;
+        Field.opt "before" "String" Jsont.string before;
+        Field.opt "last" "Int" Scalar.small_int last;
+      ]
+    sel
+
+include (
+  struct
+    let old_things ?first ?after (sel : ('a, Types.thing_connection) Selection.t) : ('a, Types.query) Selection.t =
+      Field.obj "oldThings" "ThingConnection" Field.(non_null named)
+        ~args:
+          [
+            Field.opt "first" "Int" Scalar.small_int first;
+            Field.opt "after" "String" Jsont.string after;
+          ]
+        sel
+  end :
+    sig
+      val old_things : ?first:int -> ?after:string -> ('a, Types.thing_connection) Selection.t -> ('a, Types.query) Selection.t
+      [@@ocaml.deprecated "Use allThings."]
+    end)
+
+(** [all_things] page by page: the page after the cursor [after], with the query that gets the next one. See {!Graphql_select.Page}. *)
+let all_things_paged ?first ?after (sel : ('a, Types.thing) Selection.t) : ('a Page.t, Types.query) Selection.t =
+  Page.root (fun after -> Connection.or_empty (all_things ?first ?after (Connection.page sel))) after

@@ -53,3 +53,13 @@ let list (sel : ('a, Types.list_2) Selection.t) : ('a option, t) Selection.t =
 (** An identifier of something else. *)
 let other_id : (Types.any Id.t option, t) Selection.t =
   Field.scalar "otherId" "ID" Field.named Id.jsont
+
+(** A connection under an object that the root cannot fetch again: no \[_paged\] variant. *)
+let children ?first ?after (sel : ('a, Types.thing_connection) Selection.t) : ('a option, t) Selection.t =
+  Field.obj "children" "ThingConnection" Field.named
+    ~args:
+      [
+        Field.opt "first" "Int" Scalar.small_int first;
+        Field.opt "after" "String" Jsont.string after;
+      ]
+    sel

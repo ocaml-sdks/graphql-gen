@@ -322,3 +322,167 @@ Error (null at repository.issueOrPullRequest_3:
   request: after=-
   request: after=Y3Vyc29yOjI=
   error: rejected: Something went wrong
+==== pages under objects: the issues of a repository, and the labels of each
+== request
+query($owner: String!, $name: String!, $first: Int, $first_2: Int) {
+  repository(owner: $owner, name: $name) {
+    id
+    issues(first: $first) {
+      nodes {
+        number
+        id
+        labels(first: $first_2) {
+          nodes {
+            name
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+  $first = 2
+  $first_2 = 2
+  $name = "dune"
+  $owner = "ocaml"
+  repository R_1
+== request
+query($id: ID!, $after: String, $first: Int, $first_2: Int) {
+  node(id: $id) {
+    __typename
+    ... on Repository {
+      id
+      issues(after: $after, first: $first) {
+        nodes {
+          number
+          id
+          labels(first: $first_2) {
+            nodes {
+              name
+            }
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "C2"
+  $first = 2
+  $first_2 = 2
+  $id = "R_1"
+== request
+query($id: ID!, $after: String, $first: Int) {
+  node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L2"
+  $first = 2
+  $id = "I_1"
+  #1: a, b, e
+  #2: c
+== request
+query($id: ID!, $after: String, $first: Int) {
+  node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L1"
+  $first = 2
+  $id = "I_3"
+  #3: d, f
+  0 answers left
+==== the parent is null
+  (a request)
+  a page of 2 issues
+  (a request)
+  error: null at node
+==== the parent is null, with an error
+  (a request)
+  a page of 2 issues
+  (a request)
+  error: null at node:
+           Could not resolve to a node with the global id of 'R_1' (NOT_FOUND) at node
+==== the parent is of another type
+  (a request)
+  a page of 2 issues
+  (a request)
+  error: cannot decode at node: Issue is not a Repository
+==== pages under Query
+== request
+query($first: Int, $query: String!, $type: SearchType!) {
+  search(first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $first = 2
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+== request
+query($after: String, $first: Int, $query: String!, $type: SearchType!) {
+  search(after: $after, first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $after = "S2"
+  $first = 2
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+  dune, (not a repository), opam

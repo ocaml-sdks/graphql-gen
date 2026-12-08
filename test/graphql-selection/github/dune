@@ -15,6 +15,7 @@
   selection.ml
   id.ml
   connection.ml
+  page.ml
   actor.ml
   add_star_input.ml
   add_star_payload.ml
@@ -34,6 +35,9 @@
   pull_request_state.ml
   rate_limit.ml
   repository.ml
+  search_result_item.ml
+  search_result_item_connection.ml
+  search_type.ml
   starrable.ml
   uri.ml
   user.ml)

@@ -59,3 +59,11 @@ let title : (string, t) Selection.t =
 (** The HTTP URL for this issue *)
 let url : (Types.uri, t) Selection.t =
   Field.scalar "url" "URI" Field.(non_null named) Uri.jsont
+
+(** [labels] page by page: the page after the cursor [after], with the query that gets the next one. See {!Graphql_select.Page}.
+
+{ul
+ {- [after]: Returns the elements in the list that come after the specified cursor.}
+ {- [first]: Returns the first {e n} elements from the list.}} *)
+let labels_paged ?after ?first (sel : ('a, Types.label) Selection.t) : ('a Page.t, t) Selection.t =
+  Page.field ~typename:"Issue" (fun after -> Connection.or_empty (labels ?after ?first (Connection.page sel))) after

@@ -6,8 +6,9 @@ First release. These packages were part of
 - `graphql-select`: typed GraphQL queries. Selections are combined with
   `let+` and `and+`, and printed as one document with typed variables,
   fields of equal arguments merged and the others aliased. Type
-  conditions, connections and their pages (`Connection.page`), and
-  errors routed to the field they concern.
+  conditions, connections and their pages (`Connection.page`), pages
+  that carry the query of the next one (`Page`), and errors routed to
+  the field they concern.
   Codecs of GraphQL's scalars: `Int` and `BigInt` as `int64`, `Int`
   also as an `int` that fails beyond `max_int`, `DateTime` and `Date` as
   Ptime values. A field renders its arguments when the
@@ -21,7 +22,9 @@ First release. These packages were part of
   `null`, enums as polymorphic variants with `` `Unknown ``, input
   objects' `make` and `clear_<field>`, interfaces' and unions' type
   conditions, Relay connections, descriptions as documentation and
-  deprecations as alerts. Profiles map the custom scalars of GitHub and
+  deprecations as alerts. A connection field has a variant that gives a
+  `Page.t`, `<field>_paged`, under `Query` and under the objects that
+  the root field `node` finds by their `id`. Profiles map the custom scalars of GitHub and
   of Cloudflare's Analytics API, and say which integers are small enough
   for an `int`, by name: page sizes, and with GitHub's, every integer but
   ids, sizes in bytes and amounts in cents. `--keep` writes only the types that a
@@ -34,7 +37,7 @@ First release. These packages were part of
   API's retry rules recognise rate limits reported in a 200 response, as
   GitHub, Linear and Shopify do. Connections are followed page by page,
   in documents written by hand (`fold_connection`) and in typed queries
-  (`fold_pages`).
+  (`fold_pages`, and `fold_page` and `drain` for a `Page.t`).
   Queries are paced as reads, and mutations as mutations. With the pacing
   of the GitHub SDK, queries go up to four at once, and
   mutations one at a time and a second apart.

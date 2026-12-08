@@ -135,6 +135,17 @@ optional unless the schema requires them. The values follow the schema:
 - **Connections**, the types with Relay's `nodes` and `pageInfo`, are
   `Graphql_select.connection` types, so `Connection.nodes` and
   `Connection.page_info` apply to them.
+- **Paged connections.** A connection field that takes `first` and
+  `after` has a variant with `_paged` after its name, without the
+  arguments `before` and `last`, which page backwards. It gives a
+  `Graphql_select.Page.t`: the page's nodes, and the query of the next
+  page. Under `Query`, that query is the same field with the next
+  cursor. Under an object, it is the field alone, on the object that the
+  root field `node(id: ID!)` finds by its `id`. So the objects that have
+  such variants are those that have an `id` of type `ID!` and implement
+  the interface that `node` returns, `Node` in GitHub's schema. A schema
+  without `node`, such as Cloudflare's, has variants under `Query`
+  only. Deprecated connection fields have none.
 
 These pieces combine as in the README:
 
