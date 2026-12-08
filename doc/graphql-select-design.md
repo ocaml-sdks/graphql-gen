@@ -451,7 +451,7 @@ same page forever. This has three consequences:
   query runs, `node` returns null. The query then fails, with the error
   that explains the null if there is one, and so does a `node` of
   another type: the list is never silently truncated.
-  `Make.fold_page` gives the failure after folding over the pages before
+  `Make.fold_next` gives the failure after folding over the pages before
   it.
 
 `drain` runs the next queries one after the other, so that draining the

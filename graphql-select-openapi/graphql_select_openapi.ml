@@ -129,7 +129,7 @@ module Make (Runner : R.RUNNER) = struct
     in
     page after acc
 
-  let fold_page client ?base_url ?path ?compact ?operation_name (p : _ S.Page.t) f acc =
+  let fold_next client ?base_url ?path ?compact ?operation_name (p : _ S.Page.t) f acc =
     let rec go (p : _ S.Page.t) acc =
       let* acc = f acc p.items in
       match p.next with
@@ -142,7 +142,7 @@ module Make (Runner : R.RUNNER) = struct
 
   let drain client ?base_url ?path ?compact ?operation_name p =
     let* r =
-      fold_page client ?base_url ?path ?compact ?operation_name p (fun acc l -> Runner.Io.return (List.rev_append l acc)) []
+      fold_next client ?base_url ?path ?compact ?operation_name p (fun acc l -> Runner.Io.return (List.rev_append l acc)) []
     in
     Runner.Io.return (Result.map List.rev r)
 end

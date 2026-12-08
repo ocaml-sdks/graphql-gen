@@ -344,7 +344,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       failure stops the fold, and gives the failure, as {!run} does.
       The other optional arguments are those of {!Query.op}. *)
 
-  val fold_page :
+  val fold_next :
     Runner.client ->
     ?base_url:string ->
     ?path:string ->
@@ -354,7 +354,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ('acc -> 'a list -> 'acc Runner.Io.t) ->
     'acc ->
     ('acc, failure) result Runner.Io.t
-  (** [fold_page client page f acc] folds [f] over the nodes of [page],
+  (** [fold_next client page f acc] folds [f] over the nodes of [page],
       then over those of the next pages, which it gets one after the
       other with the queries of {!Graphql_select.Page.t}, starting from
       [acc]. The first failure stops the fold, and gives the failure, as
@@ -370,7 +370,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     'a Graphql_select.Page.t ->
     ('a list, failure) result Runner.Io.t
   (** [drain client page] is the nodes of [page] and of the pages after
-      it, in order, as {!fold_page} gets them. For example, the names of
+      it, in order, as {!fold_next} gets them. For example, the names of
       all the labels of an issue, from the page that a query got with
       [Issue.labels_paged ~first:100 Label.name]:
       {[

@@ -513,7 +513,7 @@ let () =
           Printf.printf "  a page of %d issues\n" (List.length l);
           acc + List.length l
         in
-        match Run_script.fold_page client issues count 0 with
+        match Run_script.fold_next client issues count 0 with
         | Ok n -> Printf.printf "  ok? %d issues\n" n
         | Error e -> Format.printf "  error: %a@." O.pp_failure e)
   in
