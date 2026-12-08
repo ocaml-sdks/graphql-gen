@@ -247,7 +247,7 @@ module Selection : sig
       [`Null], unless an error explains it, which gives [`Field]. The
       failure's path is that of the field when [s] is a field, even after
       {!map}, and that of the object otherwise. When [s] is a type
-      condition, made by {!Field.on}, that the object does not meet, the
+      condition, made by {!Graphql_select.Field.on}, that the object does not meet, the
       failure is [`Decode] at the object, since nothing there is null. *)
 
   val catch : ('a, 'k) t -> (('a, Error.t) result, 'k) t
@@ -493,7 +493,8 @@ module Query : sig
       to [request q], or why there is none.
 
       [Graphql_select_openapi], in the package graphql-select-openapi,
-      sends the request and decodes the response. To do it yourself, send {!Request.to_json} of [request q] as
+      sends the request and decodes the response. To do it yourself, send
+      {!Graphql_select.Request.to_json} of [request q] as
       the JSON body of a [POST] to the API's GraphQL endpoint, and read the
       body of the response with the codec
       [Response.reply_jsont Jsont.json]. With the library [jsont.bytesrw],
@@ -528,14 +529,14 @@ module Mutation : sig
   (** A mutation that gives a value of type ['a]. *)
 
   val request : ?compact:bool -> ?operation_name:string -> 'a t -> Request.t
-  (** As {!Query.request}. *)
+  (** As {!Graphql_select.Query.request}. *)
 
   val decode : 'a t -> Response.t -> ('a, Error.t) result
-  (** As {!Query.decode}. *)
+  (** As {!Graphql_select.Query.decode}. *)
 
   val prepare :
     ?compact:bool -> ?operation_name:string -> 'a t -> Request.t * (Response.t -> ('a, Error.t) result)
-  (** As {!Query.prepare}. *)
+  (** As {!Graphql_select.Query.prepare}. *)
 end
 
 (** {1 Defining fields}
