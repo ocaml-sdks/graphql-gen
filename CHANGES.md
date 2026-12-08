@@ -10,7 +10,9 @@ First release. These packages were part of
   Codecs of GraphQL's scalars: `Int` and `BigInt` as `int64`, `DateTime`
   and `Date` as Ptime values. A field renders its arguments when the
   query is built, so that js_of_ocaml and wasm_of_ocaml leave out the
-  fields a program does not use. It depends only on jsont and ptime.
+  fields a program does not use. It depends only on jsont and ptime. Its
+  error messages are plain text, without the ANSI escapes that jsont adds
+  in a terminal.
 - `graphql-gen`: the generator. It reads a schema's introspection and
   writes one module per type for `graphql-select`: phantom types, one
   value per field with its arguments, options where the schema allows
@@ -27,3 +29,6 @@ First release. These packages were part of
   `openapi-runtime`, for every runner of openapi-gen. `classify` lets an
   API's retry rules recognise rate limits reported in a 200 response, as
   GitHub, Linear and Shopify do. Connections are followed page by page.
+  Queries are paced as reads, and mutations as mutations. With the pacing
+  of openapi-gen's `github` profile, queries go up to four at once, and
+  mutations one at a time and a second apart.

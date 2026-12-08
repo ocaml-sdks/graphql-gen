@@ -466,22 +466,22 @@ retried only when the server says it did not run them, after a rate
 limit, never after a timeout or a lost connection.
 
 Pacing is the runtime's too. The `Api` modules of openapi-gen's `github`
-profile allow four requests at once, and writes one at a time and a
-second apart. The runtime counts any request other than `GET`, `HEAD`
-and `OPTIONS` as a write. GraphQL requests are `POST` requests, so with
-that pacing, queries too go one at a time and a second apart.
+profile allow four requests at once, and mutations one at a time and a
+second apart. By default, the runtime counts any request other than
+`GET`, `HEAD` and `OPTIONS` as a mutation, but an operation can say
+otherwise, with its `mutation` field. GraphQL requests are all `POST`
+requests, so `graphql-select-openapi` says which they are: `Query.op`
+makes reads, `Mutation.op` mutations, and `op` looks at the document,
+unless told with `~mutation`. With GitHub's pacing, queries go up to
+four at once, and mutations one at a time, a second apart.
 
-That is stricter than GitHub asks, and could be relaxed. GitHub's
-guidance is to avoid concurrent requests and to pause at least one
-second between mutative requests. A query is not mutative: it costs 1
-point of the secondary limit, and a request with a mutation costs 5.
-GitHub's own throttling plugin for JavaScript,
+That is what GitHub asks. Its guidance is to avoid concurrent requests
+and to pause at least one second between mutative requests. A query is
+not mutative: it costs 1 point of the secondary limit, and a request
+with a mutation costs 5. GitHub's own throttling plugin for JavaScript,
 [octokit/plugin-throttling.js](https://github.com/octokit/plugin-throttling.js/),
-still sends every GraphQL request through its write gate, a second
-apart, and we do the same for now. Spacing only mutations would need
-openapi-gen's pacing to tell writes from reads by the operation rather
-than by the method, so that `graphql-select-openapi` could mark a query
-as a read.
+is stricter: it sends every GraphQL request through its write gate, a
+second apart.
 
 ### GitHub's limits
 

@@ -3,7 +3,7 @@ opam-version: "2.0"
 synopsis:
   "Typed GraphQL selections, printed as documents and decoded from responses"
 description:
-  "An applicative over the fields of a GraphQL type, indexed by a phantom type, from which code generated from a schema builds queries that are valid by construction: documents printed with fields merged or aliased and every argument a variable, responses decoded by response key with errors attributed by path. No I/O; depends only on jsont and ptime (dates and times). graphql-select-openapi sends documents as openapi-runtime operations."
+  "Typed GraphQL queries: build them from typed selections of fields, print them as one GraphQL document with its variables, and decode the response into an OCaml value, with each error attached to the field it concerns. No I/O: graphql-select-openapi sends the queries. Depends only on jsont and ptime."
 maintainer: ["Jérôme Vouillon <jerome.vouillon@gmail.com>"]
 authors: ["Jérôme Vouillon"]
 license: "ISC"

@@ -43,6 +43,8 @@ module Github_v4 = struct
   let retry_rules =
     let rules = Openapi_runner.Retry.github_rules in
     { rules with classify = Graphql_select_openapi.classify rules.classify }
+
+  let pacing = Openapi_runner.Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()
 end
 
 module Github = Openapi_lwt.Make (Github_v4)
@@ -60,7 +62,10 @@ let viewer_login client =
 ```
 
 `Github_v4` describes the API for the runner: GitHub's base URL, a token
-from `GITHUB_TOKEN`, and GitHub's retry rules.
+from `GITHUB_TOKEN`, GitHub's retry rules, and a pacing. The pacing is
+that of openapi-gen's `github` profile: at most four requests at once,
+and mutations one at a time and a second apart. A GraphQL query, though
+sent with `POST`, does not count as a mutation.
 `Graphql_select_openapi.classify` adds the rate limits that GraphQL
 servers report in a 200 response. `Github` is the runner, here with Lwt;
 `openapi-lwt-curl` sends its requests with libcurl.

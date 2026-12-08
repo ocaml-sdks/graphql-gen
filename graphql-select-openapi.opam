@@ -3,7 +3,7 @@ opam-version: "2.0"
 synopsis:
   "GraphQL requests and graphql-select's queries as openapi-runtime operations"
 description:
-  "GraphQL over HTTP (GitHub's API v4, or another) as openapi-runtime operations, so that every runner of openapi-gen (openapi-lwt, openapi-eio, openapi-async; fetch), retry rule and pacing applies: documents written by hand or graphql-select's typed queries, errors without data, GitHub's rate limits in a 200, connections followed."
+  "Makes GraphQL requests, written by hand or built with graphql-select, into openapi-runtime operations, so that the runners of openapi-gen (openapi-lwt, openapi-eio, openapi-async) send them with their retries and pacing. It handles responses with errors and no data, rate limits that GitHub reports with status 200, and the pages of connections."
 maintainer: ["Jérôme Vouillon <jerome.vouillon@gmail.com>"]
 authors: ["Jérôme Vouillon"]
 license: "ISC"

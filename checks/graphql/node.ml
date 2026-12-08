@@ -9,6 +9,17 @@ end
 module M = Openapi_lwt.Make (Api)
 module C = Cases.Make (M.Runner)
 
+module Paced_api = struct
+  include Api
+
+  let pacing = Cases.github_pacing
+end
+
+module MP = Openapi_lwt.Make (Paced_api)
+module CP = Cases.Paced (MP.Runner)
+
+let now () = Js_of_ocaml.Js.to_float (Js_of_ocaml.Js.Unsafe.fun_call (Js_of_ocaml.Js.Unsafe.js_expr "Date.now") [||]) /. 1000.
+
 let () =
   let argv = Js_of_ocaml.Js.to_array (Js_of_ocaml.Js.Unsafe.js_expr "process.argv") in
   let base_url = Js_of_ocaml.Js.to_string argv.(2) in
@@ -19,4 +30,5 @@ let () =
         (fun s ->
           print_string s;
           flush stdout)
-        (C.run (M.Client.make ~base_url (Openapi_runner.Headers [])) ~id))
+        (Lwt.bind (C.run (M.Client.make ~base_url (Openapi_runner.Headers [])) ~id) (fun s ->
+             Lwt.map (fun p -> s ^ p) (CP.run (MP.Client.make ~base_url (Openapi_runner.Headers [])) ~now ~id))))

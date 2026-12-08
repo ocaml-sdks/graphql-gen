@@ -13,10 +13,13 @@
     value.
 
     Each GraphQL type of an API needs an OCaml module with one value per
-    field, made with the functions of {!Field}. A generator is to write
-    these modules from the API's schema. It does not exist yet, so for now
-    they are written by hand. The repository's tests have a few of
-    GitHub's, in the library [github_graphql], and this example uses them:
+    field, made with the functions of {!Field}. graphql-gen writes them
+    from the API's schema: see
+    {{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/generator.md}Generating
+    the modules of a GraphQL API}. The repository's tests have a few of
+    GitHub's, generated from a part of its schema, in
+    {{:https://github.com/ocaml-sdks/graphql-gen/tree/main/test/graphql-selection/github}
+    the library [github_graphql]}, and this example uses them:
     {[
       open Github_graphql
       open Selection
@@ -38,6 +41,29 @@
     [(int64 * string * string list option) list option]. The options are
     the fields that GitHub's schema lets be [null]: [repository] and
     [labels].
+
+    [Query.request q] prints this document:
+    {v
+    query($name: String!, $owner: String!, $first: Int, $states: [IssueState!], $first_2: Int) {
+      repository(name: $name, owner: $owner) {
+        issues(first: $first, states: $states) {
+          nodes {
+            number
+            title
+            labels(first: $first_2) {
+              nodes {
+                name
+              }
+            }
+          }
+        }
+      }
+    }
+    v}
+    Every argument is a variable. The request's [variables] give their
+    values: ["dune"] for [$name], ["ocaml"] for [$owner], [50] for
+    [$first], [["OPEN"]] for [$states] and [10] for [$first_2], the
+    [first] argument of [labels].
 
     This library sends nothing. It has no I/O, depends only on jsont and
     ptime, and nothing in it is specific to one API. The package
@@ -84,8 +110,7 @@ module Response : sig
   (** [code e] is the machine-readable code of the error [e]: its
       [extensions.code], as the GraphQL specification suggests and Linear
       and Shopify send, or else its [type], as GitHub sends. What a code
-      means depends on the API, so this library does not interpret it:
-      the SDK of an API is to turn its codes into a type of its own. *)
+      means depends on the API, so this library does not interpret it. *)
 
   val pp_error : Format.formatter -> error -> unit
   (** Prints an error: its message, then its code and its path, when it
@@ -117,24 +142,6 @@ type path = Response.path_item list
 (** A path in the response, from its [data] down to a value: response
     keys and list indices. *)
 
-type query
-(** The phantom type of the root type [Query]. A selection on it is a
-    query: {!Query.t}. *)
-
-type mutation
-(** The phantom type of the root type [Mutation]. A selection on it is a
-    mutation: {!Mutation.t}. *)
-
-type (+'node, +'self) connection
-(** The phantom type of a connection type. A {b connection} is how GraphQL
-    APIs that follow Relay's convention return a long list, one page at a
-    time: an object with the page's [nodes], and a [pageInfo] that says how
-    to request the next page. ['node] is the phantom type of the nodes.
-    Several connection types can have the same nodes, and ['self] tells
-    them apart. GitHub's connection of issues, for example, is
-    [type issue_connection = (issue, [ `IssueConnection ]) connection].
-    {!Connection} has the fields that all connection types share. *)
-
 (** {1 Errors}
 
     Decoding reads each field's value under the response key that the
@@ -144,7 +151,25 @@ type (+'node, +'self) connection
     error's path starts with the path of that [null], the [null] comes from
     that error: the selection fails with [`Field], and does not give
     [None]. {!Selection.catch} turns such a failure into a value, so that
-    the rest of the query can still succeed. *)
+    the rest of the query can still succeed.
+
+    This function decodes a response to the query [q] of the first
+    example, and prints the titles of the issues, or why there are none:
+    {[
+      let print_titles response =
+        match Query.decode q response with
+        | Ok (Some issues) -> List.iter (fun (_, title, _) -> print_endline title) issues
+        | Ok None -> print_endline "No repository"
+        | Error e -> Format.printf "%a@." Error.pp e
+    ]}
+    When the repository does not exist, GitHub answers with
+    [{"data": {"repository": null}, "errors": [...]}], and the error has
+    the path [["repository"]]. That error explains the [null], so the
+    result is not [Ok None], and [print_titles] prints:
+    {v
+    null at repository:
+      Could not resolve to a Repository with the name 'ocaml/dune'. (NOT_FOUND) at repository
+    v} *)
 
 (** How a response fails to give a selection's value. *)
 module Error : sig
@@ -235,10 +260,35 @@ module Selection : sig
   (** Selects [__typename]: the name of the object's GraphQL type. *)
 end
 
+(** {2 Phantom types shared by all APIs}
+
+    Each API defines the phantom types of its own GraphQL types. These are
+    the few that this library needs to know. *)
+
+type query
+(** The phantom type of the root type [Query]. A selection on it is a
+    query: {!Query.t}. *)
+
+type mutation
+(** The phantom type of the root type [Mutation]. A selection on it is a
+    mutation: {!Mutation.t}. *)
+
+type (+'node, +'self) connection
+(** The phantom type of a connection type. A {b connection} is how GraphQL
+    APIs that follow Relay's convention return a long list, one page at a
+    time: an object with the page's [nodes], and a [pageInfo] that says how
+    to request the next page. ['node] is the phantom type of the nodes.
+    Several connection types can have the same nodes, and ['self] tells
+    them apart. GitHub's connection of issues, for example, is
+    [type issue_connection = (issue, [ `IssueConnection ]) connection].
+    {!Connection} has the fields that all connection types share. *)
+
 (** {1 Values} *)
 
-(** Codecs of the GraphQL scalars that OCaml's [int] and [string] do not
-    suit, for the modules of an API's types. Integers are [int64], since
+(** Codecs of the scalars [Int], [BigInt], [DateTime] and [Date].
+
+    They are the scalars that OCaml's [int] and [string] do not suit, for
+    the modules of an API's types. Integers are [int64], since
     an [int] has only 31 bits with wasm_of_ocaml. Dates and times are Ptime
     values. *)
 module Scalar : sig
@@ -270,7 +320,9 @@ module Scalar : sig
   (** The [Date] scalar: [YYYY-MM-DD], which must be a valid date. *)
 end
 
-(** Identifiers: the [ID] scalar. The phantom type of an identifier says
+(** Identifiers: the [ID] scalar.
+
+    The phantom type of an identifier says
     which kind of object it identifies, so an issue's [id] field gives an
     [issue Id.t]. Arguments take any [_ Id.t], since the schema gives them
     the type [ID] whatever the object. *)
@@ -299,8 +351,10 @@ module Id : sig
   (** Prints the identifier's string. *)
 end
 
-(** The fields that every connection type has: [nodes], and [pageInfo]
-    with [hasNextPage] and [endCursor]. A connection type's other fields,
+(** The fields of every connection: nodes and page info.
+
+    Every connection type has [nodes], and [pageInfo] with [hasNextPage]
+    and [endCursor]. A connection type's other fields,
     such as [totalCount] or [edges], belong to its own module. *)
 module Connection : sig
   type page_info = { has_next_page : bool; end_cursor : string option }
@@ -331,8 +385,9 @@ module Connection : sig
       page. *)
 end
 
-(** The values of arguments whose type is an input object. The module of
-    an input object type has a [make] function with one argument per
+(** Values of input object types, for arguments.
+
+    The module of an input object type has a [make] function with one argument per
     field, optional for the fields that may be omitted, and an omitted
     argument leaves the field out. Setting a field to [null] is not the
     same as leaving it out, and some mutations erase a value that way. So
@@ -414,7 +469,7 @@ module Request : sig
       whether a request may be sent again. *)
 end
 
-(** Queries: selections on {!query}. *)
+(** Queries: selections on the root type [Query]. *)
 module Query : sig
   type 'a t = ('a, query) Selection.t
   (** A query that gives a value of type ['a]. *)
@@ -428,7 +483,24 @@ module Query : sig
 
   val decode : 'a t -> Response.t -> ('a, Error.t) result
   (** [decode q r] is the value of the query [q] read from the response [r]
-      to [request q], or why there is none. *)
+      to [request q], or why there is none.
+
+      [Graphql_select_openapi], in the package graphql-select-openapi,
+      sends the request and decodes the response. To do it yourself, send {!Request.to_json} of [request q] as
+      the JSON body of a [POST] to the API's GraphQL endpoint, and read the
+      body of the response with the codec
+      [Response.reply_jsont Jsont.json]. With the library [jsont.bytesrw],
+      which this package does not depend on:
+      {[
+        let body = Jsont_bytesrw.encode_string Jsont.json (Request.to_json (Query.request q))
+
+        let decode_body body =
+          match Jsont_bytesrw.decode_string (Response.reply_jsont Jsont.json) body with
+          | Ok response -> Query.decode q response
+          | Error message -> Error (`Decode ([], message))
+      ]}
+      [body] is [Ok s], with [s] the body to send. [decode_body] reports a
+      body that is not a GraphQL response as a [`Decode] failure. *)
 
   val prepare : ?compact:bool -> ?operation_name:string -> 'a t -> Request.t * (Response.t -> ('a, Error.t) result)
   (** [prepare q] is [request q] and [decode q], with the document printed
@@ -436,7 +508,9 @@ module Query : sig
       [Graphql_select_openapi.Query.op]. *)
 end
 
-(** Mutations: selections on {!mutation}. They work as queries do, except
+(** Mutations: selections on the root type [Mutation].
+
+    They work as queries do, except
     that the fields at the root are never merged. GraphQL runs them one
     after the other, in the order of the document, so two identical
     mutations are two aliased fields, which run twice. A mutation must not
@@ -460,9 +534,8 @@ end
 (** {1 Defining fields}
 
     The modules of an API's types define their fields with these
-    functions. A generator is to write the modules from the API's schema,
-    and for now they are written by hand. These are two fields of GitHub's
-    [Repository] type, in the style of the test modules:
+    functions. These are two fields of GitHub's [Repository] type, in the
+    style of the test modules:
     {[
       (* Repository.name: String! *)
       let name : (string, Types.repository) Selection.t =

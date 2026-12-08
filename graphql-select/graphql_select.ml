@@ -110,6 +110,38 @@ end
 
 exception Fail of Error.t
 
+(* A jsont error on one line, in plain text: jsont adds ANSI escapes
+   (colours) to its messages when TERM is set and NO_COLOR is not, and
+   under js_of_ocaml; messages here must read the same everywhere. As
+   openapi-runtime's json_error. *)
+let plain s =
+  let b = Buffer.create (String.length s) in
+  let n = String.length s in
+  let rec go i =
+    if i < n then
+      if s.[i] = '\027' && i + 1 < n && s.[i + 1] = '[' then (
+        let j = ref (i + 2) in
+        while !j < n && not (s.[!j] >= '@' && s.[!j] <= '~') do
+          incr j
+        done;
+        go (!j + 1))
+      else (
+        Buffer.add_char b s.[i];
+        go (i + 1))
+  in
+  go 0;
+  Buffer.contents b
+
+let json_error ((context, _, kind) : Jsont.Error.t) =
+  let path =
+    String.concat ""
+      (List.map
+         (fun (_, (i : Jsont.Path.index)) -> match i with Mem (n, _) -> "." ^ n | Nth (k, _) -> Printf.sprintf "[%d]" k)
+         context)
+  in
+  let msg = String.map (function '\n' -> ' ' | c -> c) (plain (Jsont.Error.kind_to_string kind)) in
+  if path = "" then msg else Printf.sprintf "%s (at %s)" msg path
+
 (* The AST. *)
 
 (* A field's argument as the program gives it ([None] leaves it out), and
@@ -261,9 +293,9 @@ module Field = struct
     let value =
       Option.map
         (fun v ->
-          match Jsont.Json.encode codec v with
+          match Jsont.Json.encode' codec v with
           | Ok j -> j
-          | Error e -> invalid_arg (Printf.sprintf "argument %s: %s" name e))
+          | Error e -> invalid_arg (Printf.sprintf "argument %s: %s" name (json_error e)))
         v
     in
     { name; typ; value }
@@ -287,7 +319,7 @@ module Field = struct
 
   let scalar ?args name tname ty codec =
     field ?args name tname ty None (fun _ _ rp j ->
-        match Jsont.Json.decode codec j with Ok v -> v | Error e -> Selection.fail rp e)
+        match Jsont.Json.decode' codec j with Ok v -> v | Error e -> Selection.fail rp (json_error e))
 
   let obj ?args name tname ty (sel : (_, _) Selection.t) =
     field ?args name tname ty (Some sel.nodes) (fun rs env rp j ->
@@ -476,9 +508,9 @@ module Input = struct
   type field = (string * Jsont.json) option
 
   let field name codec v =
-    match Jsont.Json.encode codec v with
+    match Jsont.Json.encode' codec v with
     | Ok j -> Some (name, j)
-    | Error e -> invalid_arg (Printf.sprintf "input field %s: %s" name e)
+    | Error e -> invalid_arg (Printf.sprintf "input field %s: %s" name (json_error e))
   let opt name codec = function None -> None | Some v -> field name codec v
   let make l = List.filter_map Fun.id l
   let clear name t = List.filter (fun (n, _) -> n <> name) t @ [ (name, Jsont.Json.null ()) ]

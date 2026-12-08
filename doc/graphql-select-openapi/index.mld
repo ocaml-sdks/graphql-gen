@@ -1,0 +1,73 @@
+{0 graphql-select-openapi}
+
+Send GraphQL requests with the runners of
+{{:https://github.com/ocaml-sdks/openapi-gen}openapi-gen}: with Lwt, Eio
+or Async, natively, or with Lwt in JavaScript. The package makes each
+request an {b operation}, a value that describes a request and how to
+decode its response, which any runner sends. The requests can be
+documents written by hand, or typed queries built with graphql-select.
+The runner's credentials, retries, pacing and logs apply to them as they
+do to REST requests.
+
+{1 A request to GitHub's API}
+
+This code gets the login of the owner of the client's token, with Lwt:
+{[
+  module Github_v4 = struct
+    include Openapi_runner.Env_api (struct
+      let name = "GITHUB"
+      let base_url = Some "https://api.github.com"
+      let credentials = [ ("GITHUB_TOKEN", fun t -> Openapi_runner.Token t) ]
+      let headers = []
+    end)
+
+    let retry_rules =
+      let rules = Openapi_runner.Retry.github_rules in
+      { rules with classify = Graphql_select_openapi.classify rules.classify }
+
+    let pacing = Openapi_runner.Pacing.make ~max_concurrent:4 ~max_concurrent_mutations:1 ~mutation_interval:1. ()
+  end
+
+  module Github = Openapi_lwt.Make (Github_v4)
+
+  let viewer =
+    Jsont.Object.map Fun.id
+    |> Jsont.Object.mem "viewer"
+         (Jsont.Object.map Fun.id |> Jsont.Object.mem "login" Jsont.string ~enc:Fun.id |> Jsont.Object.finish)
+         ~enc:Fun.id
+    |> Jsont.Object.finish
+
+  let viewer_login client =
+    Lwt.map Graphql_select_openapi.data
+      (Github.Client.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
+]}
+[Github_v4] describes GitHub's API for the runner: its base URL, a token
+from [GITHUB_TOKEN] for a client made by [Github.Client.from_env ()],
+GitHub's retry rules with the rate limits that GraphQL reports in a
+response with status 200, and a pacing. The pacing lets four requests go
+at once, and spaces {b mutations}, the requests that change something,
+a second apart. [Github] is the runner, with Lwt. [viewer] is the codec of the response's
+[data]. [viewer_login] gives the login, or [Error] with the GraphQL
+errors when the reply has some. When the request fails, for example
+because the response has errors and no data, the promise fails with the
+exception [Openapi_runner.Error].
+
+{1 Where to start}
+
+- {!Graphql_select_openapi.op}: the operation for a document written by
+  hand.
+- {!Graphql_select_openapi.Query.op} and
+  {!Graphql_select_openapi.Mutation.op}: the operations for typed queries
+  and mutations of graphql-select.
+- {!Graphql_select_openapi.Make}: runs these operations with any runner,
+  and follows the pages of a {b connection}, the way many GraphQL APIs
+  return a long list.
+- {!Graphql_select_openapi.classify}: the rate limits that GraphQL APIs
+  report in a response with status 200.
+
+The {{:https://github.com/ocaml-sdks/graphql-gen#readme}README} has more
+examples.
+
+{1 Modules}
+
+{!modules: Graphql_select_openapi}

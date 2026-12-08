@@ -20,13 +20,18 @@ let reply_jsont data =
       | r -> r)
     ~enc:Fun.id (Response.reply_jsont data)
 
-let var codec v = match Jsont.Json.encode codec v with Ok j -> j | Error e -> invalid_arg ("Graphql_select_openapi.var: " ^ e)
+let var codec v =
+  match Jsont.Json.encode' codec v with
+  | Ok j -> j
+  | Error e -> invalid_arg ("Graphql_select_openapi.var: " ^ Openapi_runtime.json_error e)
 
-let op ?base_url ?(path = "/graphql") ?operation_name ?(variables = []) ?idempotent ~query data =
+let op ?base_url ?(path = "/graphql") ?operation_name ?(variables = []) ?idempotent ?mutation ~query data =
   (* A mutation is not sent again after a failure that may have been
-     performed; a query is (a 502 or 504: GitHub's timeouts). *)
-  let idempotent = match idempotent with Some b -> b | None -> not (S.Request.is_mutation query) in
-  R.make ~meth:`POST ?base_url ~path ~idempotent
+     performed; a query is (a 502 or 504: GitHub's timeouts). Pacing
+     spaces mutations only: a query, though a POST, is a read. *)
+  let mutation = match mutation with Some b -> b | None -> S.Request.is_mutation query in
+  let idempotent = match idempotent with Some b -> b | None -> not mutation in
+  R.make ~meth:`POST ?base_url ~path ~idempotent ~mutation
     ~body:(R.Json_body (Jsont.json, S.Request.to_json { query; variables; operation_name }))
     ~response:(R.Json (reply_jsont data)) ()
 
@@ -59,20 +64,22 @@ let pp_failure ppf : failure -> unit = function
   | `Failed e -> Format.fprintf ppf "request failed: %a" R.pp_error e
   | #S.Error.t as e -> S.Error.pp ppf e
 
-let selection_op ~prepare ~idempotent ?base_url ?path ?compact ?operation_name sel =
+let selection_op ~prepare ~mutation ?base_url ?path ?compact ?operation_name sel =
   let (r : S.Request.t), decode = prepare ?compact ?operation_name sel in
-  let o = op ?base_url ?path ?operation_name ~variables:r.variables ~idempotent ~query:r.query Jsont.json in
+  let o =
+    op ?base_url ?path ?operation_name ~variables:r.variables ~idempotent:(not mutation) ~mutation ~query:r.query Jsont.json
+  in
   match o.response with
   | R.Json c -> { o with response = R.Json (Jsont.map ~kind:"GraphQL response" ~dec:decode c) }
 
 module Query = struct
   let op ?base_url ?path ?compact ?operation_name sel =
-    selection_op ~prepare:S.Query.prepare ~idempotent:true ?base_url ?path ?compact ?operation_name sel
+    selection_op ~prepare:S.Query.prepare ~mutation:false ?base_url ?path ?compact ?operation_name sel
 end
 
 module Mutation = struct
   let op ?base_url ?path ?compact ?operation_name sel =
-    selection_op ~prepare:S.Mutation.prepare ~idempotent:false ?base_url ?path ?compact ?operation_name sel
+    selection_op ~prepare:S.Mutation.prepare ~mutation:true ?base_url ?path ?compact ?operation_name sel
 end
 
 let result = function
