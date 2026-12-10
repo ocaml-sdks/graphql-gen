@@ -16,9 +16,13 @@ let reserved_types =
     "exn"; "int32"; "int64"; "nativeint"; "format"; "format4"; "format6"; "lazy_t"; "result"; "seq"; "ref"; "extension_constructor"; "floatarray" ]
 
 (* Module names that the generated code uses, or that would hide a module
-   of the standard library from a program that opens the library. *)
+   of the standard library from a program that opens the library. With the
+   profile's [filters], [Filter] and [Order] too ([filter_modules]): the
+   library has modules of these names. *)
+let filter_modules = [ "Filter"; "Order" ]
+
 let reserved_modules =
-  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Id"; "Field"; "Input"; "Filter"; "Order"; "Scalar"; "Response";
+  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Id"; "Field"; "Input"; "Scalar"; "Response";
     "Error"; "Request"; "Graphql_select"; "Jsont"; "Ptime"; "Stdlib"; "Option"; "List"; "String"; "Int"; "Int32";
     "Int64"; "Float"; "Bool"; "Fun"; "Format"; "Printf"; "Array"; "Seq"; "Result"; "Char"; "Bytes"; "Buffer";
     "Hashtbl"; "Map"; "Set"; "Lazy"; "Printexc"; "Sys"; "Unit"; "Uchar"; "Obj"; "Gc"; "Either"; "Atomic"; "Domain";
@@ -71,7 +75,8 @@ let make_ctx profile (schema : schema) =
     (fun (t : full_type) -> List.iter (fun (f : field) -> Hashtbl.replace outputs (named f.typ) ()) t.fields)
     schema.types;
   let ctx = { profile; schema; types; names = Hashtbl.create 1024; connections = Hashtbl.create 64; outputs } in
-  let used_types = ref reserved_types and used_modules = ref (List.map String.lowercase_ascii reserved_modules) in
+  let reserved = reserved_modules @ if profile.Profile.filters then filter_modules else [] in
+  let used_types = ref reserved_types and used_modules = ref (List.map String.lowercase_ascii reserved) in
   let root n m tn =
     match n with
     | Some n ->

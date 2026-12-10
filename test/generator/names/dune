@@ -1,0 +1,13 @@
+; A schema whose types are named Order and Filter, which graphql-select
+; also has modules for: without the filters of Cloudflare's profile, the
+; modules keep their names. The rule fails if order.ml or filter.ml is
+; missing.
+(library
+ (name names)
+ (libraries graphql-select jsont ptime))
+
+(rule
+ (targets types.ml query.ml selection.ml id.ml order.ml filter.ml)
+ (deps schema.json)
+ (action
+  (run %{exe:../../../gen/main.exe} schema.json .)))
