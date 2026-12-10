@@ -23,6 +23,3 @@ graphql-gen. A finished item is deleted from this list:
   given.
 - **Type conditions on interfaces**: `on_<type>` exists only for object
   types, not for an interface that another one implements.
-- **Sizes.** The table of doc/generator.md predates filters and orders
-  as columns, which made each of Cloudflare's filters about twenty times
-  smaller once compiled.

@@ -464,7 +464,7 @@ let order_module ctx (t : full_type) columns =
   module_doc b
     (join
        [
-         Printf.sprintf "The enum [%s]: [Order.asc c] and [Order.desc c] for each column [c] ({!Graphql_select.Order})." t.name;
+         Printf.sprintf "The enum [%s]: [Order.asc c] and [Order.desc c] for each column [c], from the library's [Order]." t.name;
          Option.value (md t.description) ~default:"";
        ]);
   Buffer.add_string b "open Graphql_select\n\n";
@@ -594,7 +594,7 @@ let filter_module ctx (t : full_type) columns =
   Printf.bprintf b "type t = %s
 " (phantom ctx t.name);
   item b
-    ~doc:(Some (Printf.sprintf "[make conditions] is the filter of the [conditions] on its columns, such as [Filter.eq c v] ({!Graphql_select.Filter})."))
+    ~doc:(Some (Printf.sprintf "[make conditions] is the filter of the [conditions] on its columns, such as [Filter.eq c v], from the library's [Filter]."))
     ~deprecation:None
     (Printf.sprintf "let make : %s Filter.condition list -> t = Filter.make" tag);
   let has l = List.for_all (fun x -> List.mem x l) in

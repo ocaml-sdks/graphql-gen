@@ -233,19 +233,21 @@ natively, on an 8-core machine:
 
 | | GitHub | Cloudflare | Cloudflare, kept part |
 |---|---|---|---|
-| Modules written | 1,867 | 2,262 | 36 |
-| Lines of OCaml | 81,200 | 354,000 | 2,700 |
-| Generation | 0.5 s | 1.9 s | 0.4 s |
-| Build, bytecode and native | 2 min 52 s (9 min 25 s of CPU) | 5 min 21 s (22 min 31 s of CPU) | 0.7 s |
-| Installed size | 56 MiB | 282 MiB | 1.8 MiB |
-| A program's growth, natively | +0.6 MB | +5.8 MB | +0.4 MB |
-| With js\_of\_ocaml | +4 KB | +31 KB | +31 KB |
-| With wasm\_of\_ocaml | +4 KB | +58 KB | +58 KB |
+| Modules written | 1,867 | 2,384 | 40 |
+| Lines of OCaml | 81,200 | 109,200 | 1,400 |
+| Generation | 0.5 s | 1.5 s | 0.6 s |
+| Build, bytecode and native | 1 min 47 s (7 min of CPU) | 3 min 25 s (14 min 26 s of CPU) | 1.1 s |
+| Installed size | 91 MiB | 138 MiB | 2 MiB |
+| A program's growth, natively | +610 KB | +818 KB | +83 KB |
+| With js\_of\_ocaml | +0.5 KB | +0.1 KB | +0.1 KB |
+| With wasm\_of\_ocaml | +1.1 KB | +0.3 KB | +0.3 KB |
 
-The last three rows compare a small program that builds a query and
-decodes a response with one that uses graphql-select alone: a GitHub
-query of a repository's issues' titles, and Cloudflare's query of the
-requests that an account's Workers served each day.
+The installed size is what `dune install` writes, sources included. The
+last three rows compare a small program that builds a query and decodes
+a response with one that builds the same query with graphql-select
+alone, both in the release profile: a GitHub query of a repository's
+issues' titles, and Cloudflare's query of the requests that an
+account's Workers served each day.
 
 A native program links every module that it uses whole, with all its
 fields. Cloudflare's `Account` type has hundreds of them, one per

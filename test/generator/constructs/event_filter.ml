@@ -6,7 +6,7 @@ open Graphql_select
 
 type t = Types.event_filter
 
-(** [make conditions] is the filter of the [conditions] on its columns, such as [Filter.eq c v] ({!Graphql_select.Filter}). *)
+(** [make conditions] is the filter of the [conditions] on its columns, such as [Filter.eq c v], from the library's [Filter]. *)
 let make : [ `EventFilter ] Filter.condition list -> t = Filter.make
 
 (** The day of the event.

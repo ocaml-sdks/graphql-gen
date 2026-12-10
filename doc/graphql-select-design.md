@@ -594,10 +594,10 @@ is mostly compile time, and so it is here:
 
 | | GitHub | Cloudflare |
 |---|---|---|
-| Modules written | 1,866 | 2,262 |
-| Build, bytecode and native, 8 cores | 2 min 52 s | 5 min 21 s |
-| Installed size | 56 MiB | 282 MiB |
-| A program's growth: native, js, wasm | +0.6 MB, +4 KB, +4 KB | +5.8 MB, +31 KB, +58 KB |
+| Modules written | 1,867 | 2,384 |
+| Build, bytecode and native, 8 cores | 1 min 47 s | 3 min 25 s |
+| Installed size | 91 MiB | 138 MiB |
+| A program's growth: native, js, wasm | +610 KB, +0.5 KB, +1.1 KB | +818 KB, +0.1 KB, +0.3 KB |
 
 A native program links whole the modules it uses, and a type with many
 fields brings in the types of all their arguments: Cloudflare's
@@ -612,12 +612,17 @@ enum's codec is now `Jsont.rec' (lazy ...)`, built on first use, and a
 field keeps its arguments and its type as given, for `resolve` to
 render. The first change took Cloudflare's program from +762 KB to
 +32 KB of JavaScript, and the second GitHub's from +14 KB to +4 KB.
+Natively, Cloudflare's whole schema added 5.8 MB to a program. Part of
+that was the `orderBy` enums of all the datasets of a type, which their
+fields linked through their codecs, and part the filter it used, with
+an argument for each comparison of each column. With filters and orders
+as columns ([Generating the modules](generator.md)), it adds 0.8 MB.
 
 The generator's `--keep` mode writes only the types that a list of
 types and fields reaches. With the account's Workers and a zone's
 daily traffic, that is a few dozen modules for Cloudflare, which build
-in about a second, install in under 2 MiB, and make the native program
-grow by less than a megabyte.
+in about a second, install in 2 MiB, and make the native program grow
+by less than 100 KB.
 
 ### Where it lives
 
