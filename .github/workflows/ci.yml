@@ -17,7 +17,7 @@ env:
 
 jobs:
   native:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: ocaml/setup-ocaml@v3
@@ -59,7 +59,7 @@ jobs:
 
   js:
     # With fetch, in node (js_of_ocaml >= 6.4.0).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: ocaml/setup-ocaml@v3
@@ -75,7 +75,7 @@ jobs:
   ocaml-4_14:
     # On OCaml 4.14, with openapi-gen's Lwt runners (its Eio and Async
     # runners need OCaml >= 5.1).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: ocaml/setup-ocaml@v3
@@ -94,7 +94,7 @@ jobs:
   lower-bounds:
     # The oldest versions the opam files allow (as opam-repository's
     # lower-bounds check), on OCaml 4.14.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       OPAMCRITERIA: "+removed,+count[version-lag,solution]"
       OPAMFIXUPCRITERIA: "+removed,+count[version-lag,solution]"
@@ -118,7 +118,7 @@ jobs:
       fail-fast: false
       matrix:
         package: [graphql-select, graphql-select-openapi, graphql-gen]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: ocaml/setup-ocaml@v3
@@ -134,7 +134,7 @@ jobs:
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [native, js, ocaml-4_14, lower-bounds, opam-install]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write
