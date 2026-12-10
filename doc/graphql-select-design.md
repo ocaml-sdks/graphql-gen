@@ -615,9 +615,9 @@ render. The first change took Cloudflare's program from +762 KB to
 
 The generator's `--keep` mode writes only the types that a list of
 types and fields reaches. With the account's Workers and a zone's
-daily traffic, that is 36 modules for Cloudflare, which build in under
-a second, install in 1.8 MiB, and make the native program grow by
-0.4 MB.
+daily traffic, that is a few dozen modules for Cloudflare, which build
+in about a second, install in under 2 MiB, and make the native program
+grow by less than a megabyte.
 
 ### Where it lives
 
