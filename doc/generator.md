@@ -76,7 +76,7 @@ step with the schema.
 
 APIs differ in their custom scalars. A **profile** says which OCaml type
 each one maps to, and which integers are small enough for an `int`, by
-name. There are three:
+name. The profiles:
 
 - `default`: the custom scalars all become types of their own, and the
   arguments `first` and `last` are `int`s;
@@ -89,7 +89,12 @@ name. There are three:
 - `cloudflare`: the Analytics API's scalars, named after Go's types:
   `uint64` and the other 32- and 64-bit integers are `int64`, the smaller
   ones `int`, `float64` a `float`, `Date` and `Time` Ptime values, and
-  `string` and `bool` OCaml's; `first`, `last` and `limit` are `int`s.
+  `string` and `bool` OCaml's; `first`, `last` and `limit` are `int`s;
+- `shopify`: the Admin API's `DateTime` is a `Ptime.t`, `Date` a
+  `Ptime.date`, `BigInt` an `int64` sent as a string, and `JSON` is JSON.
+  Its integers are all `int`s: quantities, counts, positions and sizes in
+  pixels. `Money`, `Decimal` and `UnsignedInt64` stay strings, in types
+  of their own, since a float would lose their precision or range.
 
 ## What it writes
 

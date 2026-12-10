@@ -563,8 +563,8 @@ The generator, `graphql-gen`, reads a schema as an introspection query
 returns it, such as the one GitHub publishes, and emits plain OCaml
 modules. Nothing in it is specific to GitHub: a **profile** maps an
 API's custom scalars to OCaml types, and names the integer arguments
-small enough for an `int`. There are profiles for GitHub and for
-Cloudflare's Analytics API. [Generating the modules](generator.md) shows
+small enough for an `int`. There are profiles for GitHub, for
+Cloudflare's Analytics API and for Shopify's Admin API. [Generating the modules](generator.md) shows
 how to run it and what it writes.
 
 ### Module layout

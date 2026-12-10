@@ -7,7 +7,7 @@ let () =
   let profile = ref "default" and print = ref false and keep = ref None and args = ref [] in
   Arg.parse
     [
-      ("--profile", Arg.Set_string profile, "NAME  default, github or cloudflare (custom scalars, small integers)");
+      ("--profile", Arg.Set_string profile, "NAME  default, github, cloudflare or shopify (custom scalars, small integers)");
       ("--print", Arg.Set print, " print the files on stdout instead of writing them");
       ( "--keep",
         Arg.String (fun f -> keep := Some f),

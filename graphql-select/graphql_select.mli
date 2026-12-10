@@ -307,8 +307,8 @@ module Scalar : sig
       GraphQL's largest [Int], 2{^31}-1. *)
 
   val big_int : int64 Jsont.t
-  (** GitHub's [BigInt] scalar, for integers beyond 32 bits, which GitHub
-      sends as strings. It decodes as {!int} does, and encodes a decimal
+  (** GitHub's and Shopify's [BigInt] scalar, for integers beyond 32 bits,
+      which they send as strings. It decodes as {!int} does, and encodes a decimal
       string. *)
 
   val date_time : Ptime.t Jsont.t

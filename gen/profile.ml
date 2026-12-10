@@ -81,5 +81,19 @@ let cloudflare =
     small_scalars = [ "Int"; "uint64" ];
   }
 
-let all = [ default; github; cloudflare ]
+(* Shopify's Admin API sends dates and times in ISO 8601, and its BigInt
+   as a string. Its Int is 32 bits, and holds quantities, counts,
+   positions and sizes in pixels: small. Money, Decimal and UnsignedInt64
+   are strings of digits, with more precision or range than a number:
+   they get types of their own. *)
+let shopify =
+  {
+    name = "shopify";
+    scalars =
+      [ ("DateTime", date_time); ("Date", date); ("BigInt", scalar "int64" "Scalar.big_int"); ("JSON", json) ];
+    small = (fun _ -> true);
+    small_scalars = [ "Int" ];
+  }
+
+let all = [ default; github; cloudflare; shopify ]
 let find name = List.find_opt (fun p -> p.name = name) all

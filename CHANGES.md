@@ -24,8 +24,8 @@ First release. These packages were part of
   conditions, Relay connections, descriptions as documentation and
   deprecations as alerts. A connection field has a variant that gives a
   `Page.t`, `<field>_paged`, under `Query` and under the objects that
-  the root field `node` finds by their `id`. Profiles map the custom scalars of GitHub and
-  of Cloudflare's Analytics API, and say which integers are small enough
+  the root field `node` finds by their `id`. Profiles map the custom scalars of GitHub,
+  of Cloudflare's Analytics API and of Shopify's Admin API, and say which integers are small enough
   for an `int`, by name: page sizes, and with GitHub's, every integer but
   ids, sizes in bytes and amounts in cents. `--keep` writes only the types that a
   list of types and fields reaches. Enum codecs are built on first use,
