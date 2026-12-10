@@ -75,6 +75,9 @@ let selection_op ~prepare ~mutation ?base_url ?path ?compact ?operation_name sel
 module Query = struct
   let op ?base_url ?path ?compact ?operation_name sel =
     selection_op ~prepare:S.Query.prepare ~mutation:false ?base_url ?path ?compact ?operation_name sel
+
+  let batch_op ?base_url ?path ?compact ?operation_name qs =
+    selection_op ~prepare:S.Query.prepare_batch ~mutation:false ?base_url ?path ?compact ?operation_name qs
 end
 
 module Mutation = struct
@@ -145,4 +148,65 @@ module Make (Runner : R.RUNNER) = struct
       fold_next client ?base_url ?path ?compact ?operation_name p (fun acc l -> Runner.Io.return (List.rev_append l acc)) []
     in
     Runner.Io.return (Result.map List.rev r)
+
+  (* A failure of a whole batch that one of its queries may cause, and that
+     the batch's halves may not: a document that the server rejects, for
+     example because it costs too much, errors that no query owns, and a
+     gateway's timeout. *)
+  let split_on : failure -> bool = function
+    | `Rejected _ | `Field ([], _) -> true
+    | `Failed (Unexpected { status = 502 | 504; _ }) -> true
+    | _ -> false
+
+  let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10) (pages : _ S.Page.t list) =
+    if batch < 1 then invalid_arg "Graphql_select_openapi.drain_all: batch < 1";
+    let pages = Array.of_list pages in
+    let n = Array.length pages in
+    (* The pages of each, last first; its next query; its failure. *)
+    let got = Array.map (fun (p : _ S.Page.t) -> [ p.items ]) pages in
+    let next = Array.map (fun (p : _ S.Page.t) -> p.next) pages in
+    let failed = Array.make n None in
+    let fail i e =
+      failed.(i) <- Some e;
+      next.(i) <- None
+    in
+    let rec send group =
+      let* r = run client (Query.batch_op ?base_url ?path ?compact ?operation_name (List.map (fun i -> Option.get next.(i)) group)) in
+      match r with
+      | Ok results ->
+          List.iter2
+            (fun i -> function
+              | Ok (p : _ S.Page.t) ->
+                  got.(i) <- p.items :: got.(i);
+                  next.(i) <- p.next
+              | Error e -> fail i (e :> failure))
+            group results;
+          Runner.Io.return ()
+      | Error e when List.length group > 1 && split_on e ->
+          let a = List.filteri (fun k _ -> k < List.length group / 2) group in
+          let b = List.filteri (fun k _ -> k >= List.length group / 2) group in
+          let* () = send a in
+          send b
+      | Error e ->
+          List.iter (fun i -> fail i e) group;
+          Runner.Io.return ()
+    in
+    let rec chunks = function
+      | [] -> Runner.Io.return ()
+      | l ->
+          let group = List.filteri (fun k _ -> k < batch) l and rest = List.filteri (fun k _ -> k >= batch) l in
+          let* () = send group in
+          chunks rest
+    in
+    let rec rounds () =
+      match List.filter (fun i -> next.(i) <> None) (List.init n Fun.id) with
+      | [] ->
+          Runner.Io.return
+            (List.init n (fun i ->
+                 match failed.(i) with Some e -> Error e | None -> Ok (List.concat (List.rev got.(i)))))
+      | pending ->
+          let* () = chunks pending in
+          rounds ()
+    in
+    rounds ()
 end

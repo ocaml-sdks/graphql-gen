@@ -210,6 +210,18 @@ module Query : sig
 
       A runner reports a response without data as its own failure:
       {!result} turns it into [`Rejected]. *)
+
+  val batch_op :
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a Graphql_select.Query.t list ->
+    (('a, Graphql_select.Error.t) result list, Graphql_select.Error.t) result Openapi_runtime.op
+  (** [batch_op qs] is the operation for the queries [qs], sent in one
+      request, as {!Graphql_select.Query.prepare_batch} prints and decodes
+      them: the result of each query, or the failure of the whole
+      request. *)
 end
 
 (** The operations of mutations. *)
@@ -378,5 +390,41 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       ]}
       Each page of a connection under an object costs a request: draining
       the labels of 50 issues sends at least one request for each issue
-      that has more labels than the first page holds. *)
+      that has more labels than the first page holds. {!drain_all} sends
+      them together. *)
+
+  val drain_all :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    ?batch:int ->
+    'a Graphql_select.Page.t list ->
+    ('a list, failure) result list Runner.Io.t
+  (** [drain_all client pages] is what {!drain} gives for each page of
+      [pages], in order, but it gets the next pages of all of them
+      together, in rounds: a round asks for the next page of each
+      connection that has one, [batch] queries to a request, 10 by
+      default. Draining the labels of 50 issues then costs one request for
+      every 10 issues that have more labels than the first page holds, and
+      as many rounds as the longest list of labels has pages after the
+      first:
+      {[
+        let all_labels client (issues : (int * string Graphql_select.Page.t) list) =
+          Runner.Io.map (List.combine (List.map fst issues)) (Run.drain_all client (List.map snd issues))
+      ]}
+      The queries of a request do not share fields, and each one's
+      failure is its own: a parent that has gone fails the draining of its
+      connection, not the others'.
+
+      A request that fails as a whole, with an error of the document,
+      such as a cost that the API refuses, or with a gateway's timeout (502
+      or 504), is split in two halves, which are sent again, down to a
+      single query, whose failure is then its own. Other failures, such as
+      a rate limit that outlasts the runner's retries, fail each query of
+      the request. A lower [batch] suits an API that limits the cost of a
+      request, such as Shopify, where each page counts for its size. The
+      requests are sent one after another. Raises [Invalid_argument] if
+      [batch] is below 1. *)
 end

@@ -486,3 +486,168 @@ query($after: String, $first: Int, $query: String!, $type: SearchType!) {
   $query = "language:ocaml"
   $type = "REPOSITORY"
   dune, (not a repository), opam
+== a batch of three queries, two of them the same
+query($owner: String!, $name: String!, $number: Int!, $number_2: Int!, $owner_2: String!, $name_2: String!, $number_3: Int!, $number_4: Int!, $owner_3: String!, $name_3: String!, $number_5: Int!, $number_6: Int!) {
+  repository_1: repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      title
+    }
+    pullRequest(number: $number_2) {
+      title
+    }
+  }
+  repository_2: repository(owner: $owner_2, name: $name_2) {
+    issue(number: $number_3) {
+      title
+    }
+    pullRequest(number: $number_4) {
+      title
+    }
+  }
+  repository_3: repository(owner: $owner_3, name: $name_3) {
+    issue(number: $number_5) {
+      title
+    }
+    pullRequest(number: $number_6) {
+      title
+    }
+  }
+}
+  $owner = "ocaml"
+  $name = "dune"
+  $number = 1
+  $number_2 = 1
+  $owner_2 = "ocaml"
+  $name_2 = "dune"
+  $number_3 = 1
+  $number_4 = 1
+  $owner_3 = "ocaml"
+  $name_3 = "opam"
+  $number_5 = 1
+  $number_6 = 1
+== each its own
+  query 0: I, P
+  query 1: I, P
+  query 2: I, P
+== errors under one query
+  query 0: Error (null at repository_1.issue: no issue at repository_1.issue)
+  query 1: I, P
+  query 2: I, P
+== an error that a query's value does not explain
+  query 0: I, P
+  query 1: Error (errors: odd at repository_2.issue.title)
+  query 2: I, P
+== an error of none of them
+  the batch: Error (errors: odd)
+== no data
+  the batch: Error (rejected:
+                      Query has complexity of 9000, which exceeds max complexity of 1000)
+==== draining the labels of three issues
+== request
+query($owner: String!, $name: String!, $first: Int, $first_2: Int) {
+  repository(owner: $owner, name: $name) {
+    id
+    issues(first: $first) {
+      nodes {
+        number
+        id
+        labels(first: $first_2) {
+          nodes {
+            name
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+  $first = 2
+  $first_2 = 2
+  $name = "dune"
+  $owner = "ocaml"
+== request
+query($id: ID!, $after: String, $first: Int, $id_2: ID!, $after_2: String, $first_2: Int) {
+  node_1: node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+  node_2: node(id: $id_2) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after_2, first: $first_2) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L2"
+  $after_2 = "M1"
+  $first = 2
+  $first_2 = 2
+  $id = "I_1"
+  $id_2 = "I_2"
+== request
+query($id: ID!, $after: String, $first: Int) {
+  node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L3"
+  $first = 2
+  $id = "I_1"
+  #1: a, b, e, g
+  #2: c, f
+  #3: d
+  0 answers left
+==== a rejected request, split
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  #1: error: null at node:
+               Could not resolve to a node with the global id of 'I_1' (NOT_FOUND) at node
+  #2: b, e
+  #3: c, f
+  0 answers left
+==== nothing to drain
+  (a request)
+  #1: a
+  0 answers left

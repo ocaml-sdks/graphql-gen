@@ -606,6 +606,7 @@ type group = {
   gtyp : string;
   leaf : bool;
   conds : string list;  (** The type conditions it is under, innermost first. *)
+  member : int;  (** The query of a batch that it belongs to, at the root of a batch; 0 elsewhere. *)
   mutable key : string;
   mutable occs : (node list * res array ref) list;  (** Reversed. *)
   mutable block : block option;  (** The merged sub-selection. *)
@@ -621,20 +622,24 @@ let same_args a b =
   List.length a = List.length b
   && List.for_all2 (fun x y -> x.a_name = y.a_name && x.a_type = y.a_type && Jsont.Json.equal x.a_value y.a_value) a b
 
-let rec resolve ~merge nodes =
+(* [members]: in a batch, the query that each node of [nodes] belongs to.
+   Fields merge only within one query, so that each query's root fields
+   have response keys of their own. *)
+let rec resolve ~merge ?members nodes =
   let groups = ref [] and n = ref 0 in
   (* Leaves merge across type conditions (they are the same field), and
      fields with a sub-selection only under the same ones: elsewhere, they
      get their own response key rather than the sub-selections of the
      others. *)
-  let group conds (f : fld) =
+  let group member conds (f : fld) =
     let args = Field.present f.args and typ = f.wrap f.tname in
     let leaf = f.sub = None in
     match
       if merge then
         List.find_opt
           (fun g ->
-            g.gname = f.name && g.gtyp = typ && g.leaf = leaf && same_args g.gargs args && (leaf || g.conds = conds))
+            g.member = member && g.gname = f.name && g.gtyp = typ && g.leaf = leaf && same_args g.gargs args
+            && (leaf || g.conds = conds))
           !groups
       else None
     with
@@ -649,6 +654,7 @@ let rec resolve ~merge nodes =
             gtyp = typ;
             leaf;
             conds;
+            member;
             key = f.name;
             occs = [];
             block = None;
@@ -674,12 +680,13 @@ let rec resolve ~merge nodes =
         block.items <- I_cond (t, b) :: block.items;
         b
   in
-  let rec walk conds block nodes =
+  let rec walk ?members conds block nodes =
+    let member i = match members with Some a -> a.(i) | None -> 0 in
     Array.of_list
-      (List.map
-         (function
+      (List.mapi
+         (fun i -> function
            | Fld f ->
-               let g = group conds f in
+               let g = group (member i) conds f in
                let r = ref [||] in
                g.occs <- (Option.value f.sub ~default:[], r) :: g.occs;
                add block (I_group g);
@@ -687,11 +694,13 @@ let rec resolve ~merge nodes =
            | Typename ->
                add block I_typename;
                S_typename
-           | Cond (t, nodes) -> S_cond (walk (t :: conds) (cond block t) nodes))
+           | Cond (t, nodes) ->
+               let members = Option.map (fun a -> Array.make (List.length nodes) a.(i)) members in
+               S_cond (walk ?members (t :: conds) (cond block t) nodes))
          nodes)
   in
   let top = { items = [] } in
-  let sk = walk [] top nodes in
+  let sk = walk ?members [] top nodes in
   let groups = List.rev !groups in
   (* Response keys: a field's name, unless several groups have it. *)
   let count name = List.length (List.filter (fun g -> g.gname = name) groups) in
@@ -894,8 +903,8 @@ end
 
 type plan = { request : Request.t; res : res array }
 
-let plan ~mutation ?(compact = false) ?operation_name (sel : (_, _) Selection.t) =
-  let res, block = resolve ~merge:(not mutation) sel.nodes in
+let plan ~mutation ?members ?(compact = false) ?operation_name (sel : (_, _) Selection.t) =
+  let res, block = resolve ~merge:(not mutation) ?members sel.nodes in
   let p = { buf = Buffer.create 256; compact; vars = []; var_names = Hashtbl.create 17 } in
   print_set p 0 block;
   let body = Buffer.contents p.buf in
@@ -949,11 +958,55 @@ struct
     (p.request, decode_plan p sel)
 end
 
-module Query = Root (struct
-  type k = query
+(* A batch: each query's value or failure. An error goes to the query
+   whose root field its path starts with: one that the query's [null]s do
+   not explain fails it, as in [decode_plan], and the others' values stand.
+   Only an error that no query owns fails the whole batch. *)
+let decode_batch plan (sels : (_, _) Selection.t list) (reply : Jsont.json G.reply) =
+  match reply.data with
+  | None -> (
+      match reply.errors with
+      | [] -> Error (`Decode ([], "no data"))
+      | l -> Error (`Rejected l))
+  | Some (Object (obj, _)) ->
+      let errors = Array.of_list reply.errors in
+      let env = { errors; used = Array.make (Array.length errors) false } in
+      let rec keys acc = function Key (k, _) -> k :: acc | Frag a -> Array.fold_left keys acc a in
+      let unused p = List.filter (fun i -> (not env.used.(i)) && p errors.(i)) (List.init (Array.length errors) Fun.id) in
+      let take l =
+        List.iter (fun i -> env.used.(i) <- true) l;
+        List.map (fun i -> errors.(i)) l
+      in
+      let _, results =
+        List.fold_left
+          (fun (off, acc) (s : _ Selection.t) ->
+            let ks = Array.fold_left keys [] (Array.sub plan.res off s.len) in
+            let owned () = unused (fun e -> match e.path with G.Field k :: _ -> List.mem k ks | _ -> false) in
+            let r =
+              match s.dec env [] obj plan.res off with
+              | v -> ( match owned () with [] -> Ok v | l -> Error (`Field ([], take l)))
+              | exception Fail e ->
+                  ignore (take (owned ()));
+                  Error e
+            in
+            (off + s.len, r :: acc))
+          (0, []) sels
+      in
+      (match unused (fun _ -> true) with [] -> Ok (List.rev results) | l -> Error (`Field ([], take l)))
+  | Some _ -> Error (`Decode ([], "data: not an object"))
 
-  let mutation = false
-end)
+module Query = struct
+  include Root (struct
+    type k = query
+
+    let mutation = false
+  end)
+
+  let prepare_batch ?compact ?operation_name (l : 'a t list) =
+    let members = Array.concat (List.mapi (fun i (s : _ Selection.t) -> Array.make s.len i) l) in
+    let p = plan ~mutation:false ~members ?compact ?operation_name (Selection.list l) in
+    (p.request, decode_batch p l)
+end
 
 module Mutation = Root (struct
   type k = mutation

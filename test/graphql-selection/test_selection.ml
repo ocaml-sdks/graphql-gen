@@ -555,4 +555,101 @@ module _ = struct
           (title, labels)))
 
   let label_names client (labels : string Graphql_select.Page.t) = Run.drain client labels
+
+  module Runner = Script
+
+  let all_labels client (issues : (int * string Graphql_select.Page.t) list) =
+    Runner.Io.map (List.combine (List.map fst issues)) (Run.drain_all client (List.map snd issues))
 end
+
+(* Batches (Graphql_select.Query.prepare_batch): queries that do not
+   share fields, and errors that go to the query whose root field they are
+   under. *)
+let repo name =
+  Query.repository ~owner:"ocaml" ~name
+    (let+ issue = Selection.required (Repository.issue ~number:1 Issue.title)
+     and+ pr = Repository.pull_request ~number:1 Pull_request.title in
+     (issue, pr))
+
+let () =
+  let request, decode = S.Query.prepare_batch (List.map (fun n -> Selection.required (repo n)) [ "dune"; "dune"; "opam" ]) in
+  print_request "a batch of three queries, two of them the same" request;
+  let ok = {|{"issue":{"title":"I"},"pullRequest":{"title":"P"}}|} in
+  let show title body =
+    Printf.printf "== %s\n" title;
+    match Jsont_bytesrw.decode_string (S.Response.reply_jsont Jsont.json) body with
+    | Error e -> Printf.printf "  not a response: %s\n" e
+    | Ok reply -> (
+        match decode reply with
+        | Error e -> Format.printf "  the batch: Error (%a)@." S.Error.pp e
+        | Ok l ->
+            List.iteri
+              (fun i -> function
+                | Ok (issue, pr) -> Printf.printf "  query %d: %s, %s\n" i issue (Option.value pr ~default:"no pull request")
+                | Error e -> Format.printf "  query %d: Error (%a)@." i S.Error.pp e)
+              l)
+  in
+  show "each its own" (Printf.sprintf {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s}}|} ok ok ok);
+  (* The first query fails at its issue, and the error of its pull request,
+     which the failure stops it from reading, goes with it: the others
+     stand. *)
+  show "errors under one query"
+    (Printf.sprintf
+       {|{"data":{"repository_1":{"issue":null,"pullRequest":null},"repository_2":%s,"repository_3":%s},
+          "errors":[{"message":"no issue","path":["repository_1","issue"]},
+                    {"message":"no pull request","path":["repository_1","pullRequest"]}]}|}
+       ok ok);
+  show "an error that a query's value does not explain"
+    (Printf.sprintf
+       {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s},
+          "errors":[{"message":"odd","path":["repository_2","issue","title"]}]}|}
+       ok ok ok);
+  show "an error of none of them"
+    (Printf.sprintf {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s},"errors":[{"message":"odd"}]}|} ok
+       ok ok);
+  show "no data" {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|}
+
+(* drain_all: the next pages of many connections, a request per round. *)
+let three_issues labels =
+  Printf.sprintf {|{"data":{"repository":{"id":"R_1","issues":%s}}}|}
+    (issue_page (List.mapi (fun i (l, next) -> (i + 1, l, next)) labels) ~next:(false, "C1"))
+
+let label_page id names ~next =
+  Printf.sprintf {|{"__typename":"Issue","id":%S,"labels":%s}|} id (labels_json names ~next)
+
+let drain_all ?quiet ?batch title answers =
+  Printf.printf "==== %s\n" title;
+  let client = Script.client ?quiet answers in
+  match Run_script.query client issues with
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Ok None -> print_endline "  no repository"
+  | Ok (Some (_, issues)) ->
+      let numbers = List.map fst issues.items in
+      let results = Run_script.drain_all ?batch client (List.map snd issues.items) in
+      List.iter2
+        (fun n -> function
+          | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
+          | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+        numbers results;
+      Printf.printf "  %d answers left\n" (List.length client.answers)
+
+let () =
+  drain_all "draining the labels of three issues"
+    [
+      three_issues [ ([ "a"; "b" ], (true, "L2")); ([ "c" ], (true, "M1")); ([ "d" ], (false, "N1")) ];
+      Printf.sprintf {|{"data":{"node_1":%s,"node_2":%s}}|}
+        (label_page "I_1" [ "e" ] ~next:(true, "L3"))
+        (label_page "I_2" [ "f" ] ~next:(false, "M2"));
+      Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_1" [ "g" ] ~next:(false, "L4"));
+    ];
+  (* Two to a request: the first request is rejected, and its halves are
+     sent again, one of which names a parent that has gone. *)
+  drain_all ~quiet:true ~batch:2 "a rejected request, split"
+    [
+      three_issues [ ([ "a" ], (true, "L1")); ([ "b" ], (true, "M1")); ([ "c" ], (true, "N1")) ];
+      {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+      {|{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"message":"Could not resolve to a node with the global id of 'I_1'"}]}|};
+      Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_2" [ "e" ] ~next:(false, "M2"));
+      Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_3" [ "f" ] ~next:(false, "N2"));
+    ];
+  drain_all ~quiet:true "nothing to drain" [ three_issues [ ([ "a" ], (false, "L1")) ] ]

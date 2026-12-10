@@ -649,6 +649,26 @@ module Query : sig
   (** [prepare q] is [request q] and [decode q], with the document printed
       once rather than twice. It is for what sends queries, such as
       [Graphql_select_openapi.Query.op]. *)
+
+  val prepare_batch :
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a t list ->
+    Request.t * (Response.t -> (('a, Error.t) result list, Error.t) result)
+  (** [prepare_batch qs] is the request of the queries [qs], in one
+      document, and its decoder, which gives the result of each query of
+      [qs], in order. The queries do not share fields: each one's root
+      fields have response keys of their own, even when two queries select
+      the same field with the same arguments, so that a [null] in one
+      cannot spoil another.
+
+      An error goes to the query whose root field its path starts with,
+      and fails that query alone. The decoder fails as a whole when the
+      response has no data, which is [`Rejected] when the server rejects
+      the whole document, for example because it costs too much, and when
+      an error belongs to none of the queries.
+      [Graphql_select_openapi.Make.drain_all] uses it to get the next
+      pages of many connections at once. *)
 end
 
 (** Mutations: selections on the root type [Mutation].

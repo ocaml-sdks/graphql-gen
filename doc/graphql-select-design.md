@@ -318,7 +318,9 @@ queries with `and+` gives one query, and so one request.
 ## The executor: one request per round
 
 The executor does not exist yet, but some of what it builds on does, and
-the subsections below say which. The **executor** is to send queries in
+the subsections below say which: `Make.drain_all` already batches the
+next pages of many connections by the rules of fault isolation and
+splitting. The **executor** is to send queries in
 **rounds**: everything that is independent goes out as one request, and
 a fetch that depends on earlier results waits for the next round, as in
 Haxl.
@@ -456,9 +458,15 @@ same page forever. This has three consequences:
 
 `drain` runs the next queries one after the other, so that draining the
 labels of 50 issues costs a request for each issue whose labels do not
-fit in one page. The executor is to group them: draining many parents
-under `map_p` is then to cost one request per page depth, not one per
-parent.
+fit in one page. `Make.drain_all` takes the pages of many parents and
+gets their next pages in rounds: each round sends the next query of
+every connection that has one, a batch of them to a request, so that
+the 50 issues cost a request per page depth and per batch, not one per
+parent. It follows the batching rules above. The queries of a request
+are kept apart (`Graphql_select.Query.prepare_batch`), each one's
+failure is its own, and a request that the server rejects as a whole is
+split in two halves, down to a single query. The executor is to do the
+same for `map_p` over pages.
 
 ### Mutations run in order, alone
 
