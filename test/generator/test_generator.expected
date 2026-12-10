@@ -31,7 +31,7 @@ query($limit: uint64!, $filter: ThingFilter!, $orderBy: [ThingOrder!], $text: st
 }
   $limit = 10
   $filter = {"date_geq":"2026-12-01","AND":[{"name":"a"},{"kind":"small"}],"limit":5,"sel":null}
-  $orderBy = ["date_ASC"]
+  $orderBy = ["date_DESC"]
   $text = "x"
   $type = "HUGE"
   $sides = 3
@@ -64,3 +64,8 @@ query($first: Int) {
   $first = 2
 [one, two], next after "c2"
 [], the last page
+== a filter
+query($filter: EventFilter!) {
+  events(filter: $filter)
+}
+  $filter = {"date_geq":"2026-12-01","date_lt":"2026-12-08","name_in":["a","b"],"name_ilike":"worker%","isPreview_neq":1,"isPreview_in":"AAE=","tags_hasany":["x","y"],"tags_isempty":false,"OR":[{"kind":"small"},{"kind_neq":"small","name_notin":["c"]}]}

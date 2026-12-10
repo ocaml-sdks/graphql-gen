@@ -442,6 +442,126 @@ module Input : sig
   (** Encodes an input object, for {!Field.val-arg}. It does not decode. *)
 end
 
+(** Filters, input objects whose fields compare a value with each of
+    their columns, as Cloudflare's: a field [date] for equality, and
+    [date_geq], [date_lt], [date_in] and so on for the other comparisons,
+    with [AND] and [OR] for lists of filters. A generated module has one
+    {!Filter.type-column} for each, and a [make] that takes the conditions:
+
+    {[
+      F.make Filter.[ geq F.date (2026, 12, 1); eq F.script_name "worker" ]
+    ]}
+
+    A column's type says which comparisons the filter has for it: [like]
+    applies only to a column whose filter has [_like]. *)
+module Filter : sig
+  type ('a, 'ops, 'k) column
+  (** A column of type ['a], with the comparisons ['ops], of the filter
+      whose phantom type is ['k Input.t]. *)
+
+  type 'k condition
+  (** A condition on a column, a field of the filter. *)
+
+  type ordered = [ `Eq | `Neq | `Gt | `Geq | `Lt | `Leq | `In | `Notin ]
+  (** The comparisons of most columns. *)
+
+  type text = [ ordered | `Like | `Notlike | `Ilike ]
+  (** The comparisons of most columns of strings. *)
+
+  type array = [ `Has | `Hasall | `Hasany | `Nothas | `Isempty ]
+  (** The comparisons of an array column, of type ['a] for an array of
+      ['a]: [has], [hasall], [hasany], [nothas] and [isempty]. *)
+
+  val column : ?list:'a list Jsont.t -> string -> 'a Jsont.t -> ('a, 'ops, 'k) column
+  (** [column name codec] is the column [name], whose values [codec]
+      encodes, and lists of them [list], by default [Jsont.list codec]:
+      for generated code. *)
+
+  val bytes : int list Jsont.t
+  (** Encodes a list of bytes, from 0 to 255, as a string in base64, as
+      Cloudflare's [bytes], which takes the lists of its columns of type
+      [uint8]: [isPreview_in]. Raises [Invalid_argument] on a value out of
+      range. *)
+
+  val make : 'k condition list -> 'k Input.t
+  (** [make conditions] is the filter of all [conditions]. *)
+
+  val eq : ('a, [> `Eq ], 'k) column -> 'a -> 'k condition
+  (** [eq c v]: the column [c] is [v]. *)
+
+  val neq : ('a, [> `Neq ], 'k) column -> 'a -> 'k condition
+  val gt : ('a, [> `Gt ], 'k) column -> 'a -> 'k condition
+  val geq : ('a, [> `Geq ], 'k) column -> 'a -> 'k condition
+  val lt : ('a, [> `Lt ], 'k) column -> 'a -> 'k condition
+  val leq : ('a, [> `Leq ], 'k) column -> 'a -> 'k condition
+
+  val in_ : ('a, [> `In ], 'k) column -> 'a list -> 'k condition
+  (** [in_ c l]: the column [c] is one of [l]. *)
+
+  val notin : ('a, [> `Notin ], 'k) column -> 'a list -> 'k condition
+
+  val like : (string, [> `Like ], 'k) column -> string -> 'k condition
+  (** [like c pattern]: the column [c] matches [pattern], where [%] is
+      any text, as SQL's [LIKE]. *)
+
+  val notlike : (string, [> `Notlike ], 'k) column -> string -> 'k condition
+
+  val ilike : (string, [> `Ilike ], 'k) column -> string -> 'k condition
+  (** [ilike] is {!like}, in any case. *)
+
+  val has : ('a, [> `Has ], 'k) column -> 'a -> 'k condition
+  (** [has c v]: the array column [c] has [v]. *)
+
+  val nothas : ('a, [> `Nothas ], 'k) column -> 'a -> 'k condition
+
+  val hasall : ('a, [> `Hasall ], 'k) column -> 'a list -> 'k condition
+  (** [hasall c l]: the array column [c] has every value of [l]. *)
+
+  val hasany : ('a, [> `Hasany ], 'k) column -> 'a list -> 'k condition
+  (** [hasany c l]: the array column [c] has one of [l], at least. *)
+
+  val isempty : ('a, [> `Isempty ], 'k) column -> bool -> 'k condition
+  (** [isempty c b]: whether the array column [c] is empty is [b]. *)
+
+  val and_ : 'k condition list list -> 'k condition
+  (** [and_ filters]: every filter of [filters] holds, each the
+      conditions of a {!make}. *)
+
+  val or_ : 'k condition list list -> 'k condition
+  (** [or_ filters]: one of [filters] holds, at least. *)
+end
+
+(** Orders, enums whose values are each column with [_ASC] or [_DESC]
+    after it, as Cloudflare's [date_ASC] or [sum_requests_DESC], and
+    which only queries' arguments take. A generated module has one
+    {!Order.type-column} for each:
+
+    {[
+      [ Order.desc O.sum_requests; Order.asc O.date ]
+    ]} *)
+module Order : sig
+  type 'k column
+  (** A column of the enum whose phantom type is ['k t]. *)
+
+  type 'k t
+  (** An order, a value of the enum. *)
+
+  val column : string -> 'k column
+  (** [column name] is the column [name]: for generated code. *)
+
+  val asc : 'k column -> 'k t
+  (** [asc c] orders by [c], ascending: the value [c_ASC]. *)
+
+  val desc : 'k column -> 'k t
+  (** [desc c] orders by [c], descending: the value [c_DESC]. *)
+
+  val to_string : 'k t -> string
+  (** [to_string t] is the enum's value, such as ["date_ASC"]. *)
+
+  val jsont : 'k t Jsont.t
+  (** Encodes an order, for {!Graphql_select.Field.val-arg}. *)
+end
+
 (** {1 Queries and mutations}
 
     A query is a selection on the root type [Query]. Combining queries

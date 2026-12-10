@@ -3,4 +3,4 @@
 (mdx
  (files generator.md)
  (enabled_if (= %{profile} dev))
- (libraries github_graphql graphql-select jsont ptime))
+ (libraries github_graphql constructs graphql-select jsont ptime))

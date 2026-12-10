@@ -3,8 +3,8 @@
    The schema's roots are named Root and Mut, its scalars are Cloudflare's
    (uint64 an int64, and a small [limit] an int), and it has a deprecated
    field, an interface, a union, an enum with lower-case values and one
-   named Unknown, nested lists, a nesting input object, names that would
-   clash, and connections: one under the root, one deprecated, and one
+   named Unknown, an order (ThingOrder), nested lists, a nesting input
+   object, names that would clash, and connections: one under the root, one deprecated, and one
    under an object that the root cannot fetch, which has no [_paged]
    variant since the schema has no [node] field. *)
 
@@ -33,7 +33,7 @@ let things =
     Thing_filter.(
       make ~date_geq:(2026, 12, 1) ~and_:[ make ~name:"a" (); make ~kind:`Small () ] ~limit:5 () |> clear_sel)
   in
-  Query.things ~limit:10 ~filter ~order_by:[ `Date_ASC ]
+  Query.things ~limit:10 ~filter ~order_by:[ Order.desc Thing_order.date ]
     (let+ id = Thing.id
      and+ name = Thing.name
      and+ kind = Thing.type_
@@ -128,3 +128,28 @@ let () =
       {|{"data":{"allThings":{"nodes":[{"name":"one"},{"name":"two"}],"pageInfo":{"hasNextPage":true,"endCursor":"c2"}}}}|};
       {|{"data":{"allThings":null}}|};
     ]
+
+(* A dataset's filter, as Cloudflare's: a column per field, each with the
+   comparisons that the schema has for it, an array column, a uint8 one
+   whose [_in] takes bytes in base64, and AND and OR. [Filter.like
+   Event_filter.date] would not compile, nor [Filter.gt Event_filter.date],
+   whose [date_gt] has another type. *)
+let () =
+  print_endline "== a filter";
+  let filter =
+    Event_filter.(
+      make
+        Filter.
+          [
+            geq date (2026, 12, 1);
+            lt date (2026, 12, 8);
+            in_ name [ "a"; "b" ];
+            ilike name "worker%";
+            neq is_preview 1;
+            in_ is_preview [ 0; 1 ];
+            hasany tags [ "x"; "y" ];
+            isempty tags false;
+            or_ [ [ eq kind `Small ]; [ neq kind `Small; notin name [ "c" ] ] ];
+          ])
+  in
+  print_request (Query.request (Query.events ~filter))

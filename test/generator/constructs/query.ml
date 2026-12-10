@@ -22,7 +22,7 @@ let things ~limit ~(filter : Types.thing_filter) ?order_by (sel : ('a, Types.thi
       [
         Field.arg "limit" "uint64!" Scalar.small_int limit;
         Field.arg "filter" "ThingFilter!" Input.jsont filter;
-        Field.opt "orderBy" "[ThingOrder!]" (Jsont.list Thing_order.jsont) order_by;
+        Field.opt "orderBy" "[ThingOrder!]" (Jsont.list Order.jsont) order_by;
       ]
     sel
 
@@ -83,6 +83,10 @@ include (
       val old_things : ?first:int -> ?after:string -> ('a, Types.thing_connection) Selection.t -> ('a, Types.query) Selection.t
       [@@ocaml.deprecated "Use allThings."]
     end)
+
+(** The names of the events that the filter keeps. *)
+let events ~(filter : Types.event_filter) : (string option list option, Types.query) Selection.t =
+  Field.scalar "events" "string" Field.(list named) ~args:[ Field.arg "filter" "EventFilter!" Input.jsont filter ] Jsont.string
 
 (** [all_things] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}. *)
 let all_things_paged ?first ?after (sel : ('a, Types.thing) Selection.t) : ('a Page.t, Types.query) Selection.t =

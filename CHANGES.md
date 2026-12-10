@@ -16,6 +16,14 @@ First release. These packages were part of
   fields a program does not use. It depends only on jsont and ptime. Its
   error messages are plain text, without the ANSI escapes that jsont adds
   in a terminal.
+- `graphql-select`'s `Filter` and `Order`, and with graphql-gen's
+  `cloudflare` profile, filters and orders as columns: a dataset's
+  filter has a value for each column, typed with its comparisons, rather
+  than a `make` with an argument for each comparison of each column, and
+  its order a value for each column, rather than an enum with two cases
+  for each. A filter compiles to about a twentieth of its former size,
+  and a program links only the filters and orders of the datasets it
+  queries.
 - `graphql-gen`: the generator. It reads a schema's introspection and
   writes one module per type for `graphql-select`: phantom types, one
   value per field with its arguments, options where the schema allows

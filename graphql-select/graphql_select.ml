@@ -530,6 +530,73 @@ module Input = struct
   let jsont = Jsont.map ~kind:"input object" ~enc:to_json Jsont.json
 end
 
+module Filter = struct
+  type ('a, 'ops, 'k) column = { name : string; codec : 'a Jsont.t; list : 'a list Jsont.t option }
+  type 'k condition = Input.field
+  type ordered = [ `Eq | `Neq | `Gt | `Geq | `Lt | `Leq | `In | `Notin ]
+  type text = [ ordered | `Like | `Notlike | `Ilike ]
+  type array = [ `Has | `Hasall | `Hasany | `Nothas | `Isempty ]
+
+  let column ?list name codec = { name; codec; list }
+  let list c = match c.list with Some l -> l | None -> Jsont.list c.codec
+
+  let base64 s =
+    let a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" in
+    let n = String.length s in
+    let b = Buffer.create ((n + 2) / 3 * 4) in
+    let byte i = if i < n then Char.code s.[i] else 0 in
+    let rec go i =
+      if i < n then (
+        let x = (byte i lsl 16) lor (byte (i + 1) lsl 8) lor byte (i + 2) in
+        for k = 0 to 3 do
+          Buffer.add_char b (if i + k - 1 < n then a.[(x lsr (18 - (6 * k))) land 63] else '=')
+        done;
+        go (i + 3))
+    in
+    go 0;
+    Buffer.contents b
+
+  let bytes =
+    Jsont.map ~kind:"bytes"
+      ~enc:(fun l ->
+        base64
+          (String.concat ""
+             (List.map (fun v -> if v < 0 || v > 255 then invalid_arg "Filter.bytes: not a byte" else String.make 1 (Char.chr v)) l)))
+      Jsont.string
+  let make l = Input.make l
+  let cmp suffix c v = Input.field (c.name ^ suffix) c.codec v
+  let eq c v = Input.field c.name c.codec v
+  let neq c v = cmp "_neq" c v
+  let gt c v = cmp "_gt" c v
+  let geq c v = cmp "_geq" c v
+  let lt c v = cmp "_lt" c v
+  let leq c v = cmp "_leq" c v
+  let in_ c l = Input.field (c.name ^ "_in") (list c) l
+  let notin c l = Input.field (c.name ^ "_notin") (list c) l
+  let like c v = cmp "_like" c v
+  let notlike c v = cmp "_notlike" c v
+  let ilike c v = cmp "_ilike" c v
+  let has c v = cmp "_has" c v
+  let nothas c v = cmp "_nothas" c v
+  let hasall c l = Input.field (c.name ^ "_hasall") (Jsont.list c.codec) l
+  let hasany c l = Input.field (c.name ^ "_hasany") (Jsont.list c.codec) l
+  let isempty c b = Input.field (c.name ^ "_isempty") Jsont.bool b
+  let group name l = Input.field name (Jsont.list Input.jsont) (List.map Input.make l)
+  let and_ l = group "AND" l
+  let or_ l = group "OR" l
+end
+
+module Order = struct
+  type 'k column = string
+  type 'k t = string
+
+  let column name = name
+  let asc c = c ^ "_ASC"
+  let desc c = c ^ "_DESC"
+  let to_string t = t
+  let jsont = Jsont.string
+end
+
 (* Resolution: merging, aliases, and the blocks to print. *)
 
 type group = {

@@ -18,7 +18,7 @@ let reserved_types =
 (* Module names that the generated code uses, or that would hide a module
    of the standard library from a program that opens the library. *)
 let reserved_modules =
-  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Id"; "Field"; "Input"; "Scalar"; "Response";
+  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Id"; "Field"; "Input"; "Filter"; "Order"; "Scalar"; "Response";
     "Error"; "Request"; "Graphql_select"; "Jsont"; "Ptime"; "Stdlib"; "Option"; "List"; "String"; "Int"; "Int32";
     "Int64"; "Float"; "Bool"; "Fun"; "Format"; "Printf"; "Array"; "Seq"; "Result"; "Char"; "Bytes"; "Buffer";
     "Hashtbl"; "Map"; "Set"; "Lazy"; "Printexc"; "Sys"; "Unit"; "Uchar"; "Obj"; "Gc"; "Either"; "Atomic"; "Domain";
@@ -32,6 +32,7 @@ type ctx = {
   types : (string, full_type) Hashtbl.t;
   names : (string, string * string) Hashtbl.t;  (** GraphQL name -> (type name in [Types], module name) *)
   connections : (string, string) Hashtbl.t;  (** connection type -> its nodes' type *)
+  outputs : (string, unit) Hashtbl.t;  (** The types of fields, which responses carry. *)
 }
 
 let rec named = function Named n -> n | Non_null t | List t -> named t
@@ -65,7 +66,11 @@ let connection_node types (t : full_type) =
 let make_ctx profile (schema : schema) =
   let types = Hashtbl.create 1024 in
   List.iter (fun (t : full_type) -> Hashtbl.replace types t.name t) schema.types;
-  let ctx = { profile; schema; types; names = Hashtbl.create 1024; connections = Hashtbl.create 64 } in
+  let outputs = Hashtbl.create 1024 in
+  List.iter
+    (fun (t : full_type) -> List.iter (fun (f : field) -> Hashtbl.replace outputs (named f.typ) ()) t.fields)
+    schema.types;
+  let ctx = { profile; schema; types; names = Hashtbl.create 1024; connections = Hashtbl.create 64; outputs } in
   let used_types = ref reserved_types and used_modules = ref (List.map String.lowercase_ascii reserved_modules) in
   let root n m tn =
     match n with
@@ -92,6 +97,30 @@ let make_ctx profile (schema : schema) =
 let type_name ctx n = fst (Hashtbl.find ctx.names n)
 let module_name ctx n = snd (Hashtbl.find ctx.names n)
 let kind ctx n = match Hashtbl.find_opt ctx.types n with Some t -> t.kind | None -> Scalar
+
+(* Orders: with the profile's [filters], an enum that no field returns,
+   whose values are columns with [_ASC] and [_DESC] after them, each with
+   both, as Cloudflare's [date_ASC] and [date_DESC]. Its columns, in
+   order, or [None] if it is not one. *)
+let order_columns ctx (t : full_type) =
+  let split (v : enum_value) =
+    let cut s = String.sub v.name 0 (String.length v.name - String.length s) in
+    if String.ends_with ~suffix:"_ASC" v.name then Some (cut "_ASC", true)
+    else if String.ends_with ~suffix:"_DESC" v.name then Some (cut "_DESC", false)
+    else None
+  in
+  if not (ctx.profile.filters && t.kind = Enum && t.enum_values <> [] && not (Hashtbl.mem ctx.outputs t.name)) then None
+  else
+    let l = List.map split t.enum_values in
+    if List.mem None l then None
+    else
+      let l = List.filter_map Fun.id l in
+      let columns = List.sort_uniq compare (List.map fst l) in
+      if List.for_all (fun c -> List.mem (c, true) l && List.mem (c, false) l) columns && List.length l = 2 * List.length columns
+      then Some (List.filter_map (fun (c, asc) -> if asc then Some c else None) l)
+      else None
+
+let is_order ctx n = match Hashtbl.find_opt ctx.types n with Some t -> order_columns ctx t <> None | None -> false
 
 (* The phantom type of an object, interface or union, as other modules
    refer to it. *)
@@ -137,6 +166,7 @@ let rec input ctx ~small = function
   | Named "ID" -> ("_ Id.t", "Id.jsont", false)
   | Named n when small && List.mem n ctx.profile.small_scalars -> ("int", "Scalar.small_int", false)
   | Named n when kind ctx n = Input_object -> (phantom ctx n, "Input.jsont", true)
+  | Named n when kind ctx n = Enum && is_order ctx n -> (phantom ctx n, "Order.jsont", false)
   | Named n ->
       let ty, codec = leaf ctx ~self:"" ~field:"" n in
       (ty, codec, false)
@@ -429,6 +459,26 @@ let root_module ctx (t : full_type) ~m ~phantom:ph ~what =
 let lazy_codec name =
   Printf.sprintf "Jsont.rec' (lazy (Jsont.map ~kind:%S ~dec:of_string ~enc:to_string Jsont.string))" name
 
+let order_module ctx (t : full_type) columns =
+  let b = Buffer.create 1024 in
+  module_doc b
+    (join
+       [
+         Printf.sprintf "The enum [%s]: [Order.asc c] and [Order.desc c] for each column [c] ({!Graphql_select.Order})." t.name;
+         Option.value (md t.description) ~default:"";
+       ]);
+  Buffer.add_string b "open Graphql_select\n\n";
+  Printf.bprintf b "type t = %s\n" (phantom ctx t.name);
+  let tag = "[ `" ^ String.capitalize_ascii t.name ^ " ]" in
+  let used = ref [] in
+  List.iter
+    (fun c ->
+      let name = uniq !used (N.value_name c) in
+      used := name :: !used;
+      Printf.bprintf b "\nlet %s : %s Order.column = Order.column %S\n" name tag c)
+    columns;
+  Buffer.contents b
+
 let enum_module ctx (t : full_type) =
   let b = Buffer.create 1024 in
   let ts = tags t.enum_values in
@@ -451,7 +501,136 @@ let scalar_module ctx (t : full_type) =
   Printf.bprintf b "let jsont : t Jsont.t = %s\n" (lazy_codec t.name);
   Buffer.contents b
 
+(* Filters: an input object whose fields are columns [c], each with
+   comparisons [c_<op>] of the same type ([c_in] and [c_notin] of a list
+   of it), array columns, with [c_has], [c_hasall] and so on but no [c],
+   and [AND] and [OR], lists of the object, which a filter needs to be one:
+   Cloudflare's [ZoneFilter], [zoneTag], [zoneTag_gt] and [zoneTag_in],
+   chooses the zones, and keeps its [make]. Cloudflare's [isPreview_in] is
+   [bytes] (Go's [[]uint8]) for a [uint8]: a list in base64. Any other
+   comparison whose type is not its column's is left out. Its columns, with their names, types, comparisons
+   and the fields left out, or [None] if it is not one. *)
+let comparisons = [ ("neq", "Neq"); ("gt", "Gt"); ("geq", "Geq"); ("lt", "Lt"); ("leq", "Leq"); ("in", "In"); ("notin", "Notin"); ("like", "Like"); ("notlike", "Notlike"); ("ilike", "Ilike") ]
+let array_comparisons = [ ("has", "Has"); ("hasall", "Hasall"); ("hasany", "Hasany"); ("nothas", "Nothas"); ("isempty", "Isempty") ]
+let list_ops = [ "in"; "notin"; "hasall"; "hasany" ]
+
+let filter_columns ctx (t : full_type) =
+  let fields = t.input_fields in
+  let named = function Non_null (Named n) | Named n -> Some n | _ -> None in
+  let list_of = function Non_null (List x) | List x -> named x | _ -> None in
+  let is_field b = List.exists (fun (g : input_value) -> g.name = b) fields in
+  let split (f : input_value) =
+    match String.rindex_opt f.name '_' with
+    | None -> None
+    | Some i -> (
+        let b = String.sub f.name 0 i and op = String.sub f.name (i + 1) (String.length f.name - i - 1) in
+        match (List.assoc_opt op comparisons, List.assoc_opt op array_comparisons) with
+        | Some tag, _ when is_field b -> Some (b, op, tag)
+        | _, Some tag -> Some (b, op, tag)
+        | _ -> None)
+  in
+  let self = function Non_null (List x) | List x -> named x = Some t.name | _ -> false in
+  let has n = List.exists (fun (g : input_value) -> g.name = n) fields in
+  if not (ctx.profile.filters && has "AND" && has "OR") then None
+  else
+    (* For each column, in order: its element type, and its comparisons. *)
+    let ok = ref true and order = ref [] and typ = Hashtbl.create 16 and ops = Hashtbl.create 16 in
+    let dropped = Hashtbl.create 4 and bytes = Hashtbl.create 4 in
+    let base b = List.find_opt (fun (g : input_value) -> g.name = b) fields in
+    let set_type b ty =
+      if not (List.mem b !order) then order := b :: !order;
+      match (Hashtbl.find_opt typ b, ty) with
+      | _, None -> ok := false
+      | None, Some n -> Hashtbl.replace typ b n
+      | Some m, Some n -> if m <> n then ok := false
+    in
+    List.iter
+      (fun (f : input_value) ->
+        if f.name = "AND" || f.name = "OR" then (if not (self f.typ) then ok := false)
+        else
+          match split f with
+          | Some (b, "isempty", tag) ->
+              if not (List.mem b !order) then order := b :: !order;
+              (* Cloudflare's Boolean is its scalar [bool]. *)
+              (match named f.typ with
+              | Some n when (fun (ty, _, _) -> ty = "bool") (input ctx ~small:false (Named n)) -> ()
+              | _ -> ok := false);
+              Hashtbl.add ops b tag
+          | Some (b, op, tag) -> (
+              let ty = if List.mem op list_ops then list_of f.typ else named f.typ in
+              match base b with
+              | Some g when List.mem op [ "in"; "notin" ] && named f.typ = Some "bytes" && named g.typ = Some "uint8" ->
+                  Hashtbl.replace bytes b ();
+                  Hashtbl.add ops b tag
+              | Some g when ty <> named g.typ -> Hashtbl.add dropped b f.name
+              | _ ->
+                  set_type b ty;
+                  Hashtbl.add ops b tag)
+          | None ->
+              set_type f.name (named f.typ);
+              Hashtbl.add ops f.name "Eq")
+      fields;
+    let order = List.rev !order in
+    let input_object b = match Hashtbl.find_opt typ b with Some n -> kind ctx n = Input_object | None -> true in
+    if (not !ok) || Hashtbl.length ops = List.length order || List.exists input_object order then None
+    else
+      Some
+        (List.map
+           (fun b ->
+             let tags = List.rev (Hashtbl.find_all ops b) in
+             let description =
+               Option.bind (List.find_opt (fun (g : input_value) -> g.name = b) fields) (fun (g : input_value) -> g.description)
+             in
+             (b, Hashtbl.find typ b, description, tags, List.rev (Hashtbl.find_all dropped b), Hashtbl.mem bytes b))
+           order)
+
+let filter_module ctx (t : full_type) columns =
+  let b = Buffer.create 1024 in
+  header b t "input object";
+  Buffer.add_string b "open Graphql_select
+
+";
+  let tag = "[ `" ^ String.capitalize_ascii t.name ^ " ]" in
+  Printf.bprintf b "type t = %s
+" (phantom ctx t.name);
+  item b
+    ~doc:(Some (Printf.sprintf "[make conditions] is the filter of the [conditions] on its columns, such as [Filter.eq c v] ({!Graphql_select.Filter})."))
+    ~deprecation:None
+    (Printf.sprintf "let make : %s Filter.condition list -> t = Filter.make" tag);
+  let has l = List.for_all (fun x -> List.mem x l) in
+  let ops_type l =
+    let sorted = List.filter (fun (_, tag) -> List.mem tag l) ((("", "Eq") :: comparisons) @ array_comparisons) |> List.map snd in
+    let ordered = [ "Eq"; "Neq"; "Gt"; "Geq"; "Lt"; "Leq"; "In"; "Notin" ] in
+    let text = ordered @ [ "Like"; "Notlike"; "Ilike" ] in
+    if has l text && has text l then "Filter.text"
+    else if has l ordered && has ordered l then "Filter.ordered"
+    else if has l [ "Has"; "Hasall"; "Hasany"; "Nothas"; "Isempty" ] && List.length l = 5 then "Filter.array"
+    else "[ " ^ String.concat " | " (List.map (fun t -> "`" ^ t) sorted) ^ " ]"
+  in
+  let used = ref [ "make" ] in
+  List.iter
+    (fun (column, typ, description, ops, dropped, bytes) ->
+      let name = uniq !used (N.value_name column) in
+      used := name :: !used;
+      let ty, codec, _ = input ctx ~small:(ctx.profile.small column) (Named typ) in
+      let note =
+        match dropped with
+        | [] -> ""
+        | l ->
+            Printf.sprintf "The schema's %s, of another type, %s not here." (String.concat " and " (List.map (Printf.sprintf "[%s]") l))
+              (if List.length l = 1 then "is" else "are")
+      in
+      item b ~doc:(join [ Option.value (md description) ~default:""; note ]) ~deprecation:None
+        (Printf.sprintf "let %s : (%s, %s, %s) Filter.column = Filter.column %s%S %s" name ty (ops_type ops) tag
+           (if bytes then "~list:Filter.bytes " else "")
+           column codec))
+    columns;
+  Buffer.contents b
+
 let input_module ctx (t : full_type) =
+  match filter_columns ctx t with
+  | Some columns -> filter_module ctx t columns
+  | None ->
   let b = Buffer.create 1024 in
   header b t "input object";
   Buffer.add_string b "open Graphql_select\n\n";
@@ -508,8 +687,12 @@ let types_module ctx =
       Printf.sprintf "type %s = (%s, [ `%s ]) Graphql_select.connection\n" (type_name ctx t.name)
         (type_name ctx (Hashtbl.find ctx.connections t.name))
         (String.capitalize_ascii t.name));
+  section "Orders."
+    (fun t -> order_columns ctx t <> None)
+    (fun t ->
+      Printf.sprintf "type %s = [ `%s ] Graphql_select.Order.t\n" (type_name ctx t.name) (String.capitalize_ascii t.name));
   section "Enums."
-    (fun t -> t.kind = Enum)
+    (fun t -> t.kind = Enum && order_columns ctx t = None)
     (fun t ->
       Printf.sprintf "type %s = [ %s ]\n" (type_name ctx t.name)
         (String.concat " | " (List.map (fun (_, tag) -> "`" ^ tag) (tags t.enum_values) @ [ "`Unknown of string" ])));
@@ -544,7 +727,7 @@ let files profile (schema : schema) =
           let body =
             match t.kind with
             | Object | Interface | Union -> type_module ctx t
-            | Enum -> enum_module ctx t
+            | Enum -> ( match order_columns ctx t with Some c -> order_module ctx t c | None -> enum_module ctx t)
             | Scalar -> scalar_module ctx t
             | Input_object -> input_module ctx t
           in
@@ -555,6 +738,12 @@ let files profile (schema : schema) =
   @ root schema.query "Query" "queries"
   @ root schema.mutation "Mutation" "mutations"
   @ [ ("selection.ml", "include Graphql_select.Selection\n"); ("id.ml", "include Graphql_select.Id\n") ]
+  @ (if List.exists (fun (t : full_type) -> emitted ctx t && t.kind = Input_object && filter_columns ctx t <> None) schema.types
+     then [ ("filter.ml", "include Graphql_select.Filter\n") ]
+     else [])
+  @ (if List.exists (fun (t : full_type) -> emitted ctx t && order_columns ctx t <> None) schema.types then
+       [ ("order.ml", "include Graphql_select.Order\n") ]
+     else [])
   @ (if Hashtbl.length ctx.connections > 0 then
        [ ("connection.ml", "include Graphql_select.Connection\n"); ("page.ml", "include Graphql_select.Page\n") ]
      else [])

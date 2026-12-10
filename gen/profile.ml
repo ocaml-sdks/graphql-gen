@@ -16,6 +16,11 @@ type t = {
           by name, such as [first]: an [int] rather than an [int64], when
           their type is in [small_scalars]. *)
   small_scalars : string list;
+  filters : bool;
+      (** Whether input objects that compare columns, as Cloudflare's
+          filters ([date], [date_geq], [date_in], ...), get a column per
+          field ([Graphql_select.Filter]) rather than an argument of [make]
+          per comparison. *)
 }
 
 let scalar typ codec = { typ; codec }
@@ -25,7 +30,8 @@ let json = scalar "Jsont.json" "Jsont.json"
 let int64 = scalar "int64" "Scalar.int"
 let int = scalar "int" "Jsont.int"
 let float = scalar "float" "Jsont.number"
-let default = { name = "default"; scalars = []; small = (fun n -> n = "first" || n = "last"); small_scalars = [ "Int" ] }
+let default =
+  { name = "default"; scalars = []; small = (fun n -> n = "first" || n = "last"); small_scalars = [ "Int" ]; filters = false }
 
 (* GitHub's DateTime, PreciseDateTime and GitTimestamp are dates and times;
    BigInt comes as a string; CustomPropertyValue is a string or a list of
@@ -79,6 +85,7 @@ let cloudflare =
       ];
     small = (fun n -> List.mem n [ "first"; "last"; "limit" ]);
     small_scalars = [ "Int"; "uint64" ];
+    filters = true;
   }
 
 (* Shopify's Admin API sends dates and times in ISO 8601, and its BigInt
@@ -93,6 +100,7 @@ let shopify =
       [ ("DateTime", date_time); ("Date", date); ("BigInt", scalar "int64" "Scalar.big_int"); ("JSON", json) ];
     small = (fun _ -> true);
     small_scalars = [ "Int" ];
+    filters = false;
   }
 
 let all = [ default; github; cloudflare; shopify ]

@@ -18,10 +18,13 @@ type search_result
 
 type thing_connection = (thing, [ `ThingConnection ]) Graphql_select.connection
 
+(* Orders. *)
+
+type thing_order = [ `ThingOrder ] Graphql_select.Order.t
+
 (* Enums. *)
 
 type kind = [ `Small | `LARGE | `Unknown_2 | `Date_ASC | `OLD | `Unknown of string ]
-type thing_order = [ `Date_ASC | `Date_DESC | `Unknown of string ]
 
 (* Custom scalars. *)
 
@@ -31,3 +34,4 @@ type url = Url of string [@@unboxed]
 
 type thing_filter = [ `ThingFilter ] Graphql_select.Input.t
 type rename_input = [ `RenameInput ] Graphql_select.Input.t
+type event_filter = [ `EventFilter ] Graphql_select.Input.t

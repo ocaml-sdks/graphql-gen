@@ -90,6 +90,7 @@ name. The profiles:
   `uint64` and the other 32- and 64-bit integers are `int64`, the smaller
   ones `int`, `float64` a `float`, `Date` and `Time` Ptime values, and
   `string` and `bool` OCaml's; `first`, `last` and `limit` are `int`s;
+  and its datasets' filters and orders are columns (below);
 - `shopify`: the Admin API's `DateTime` is a `Ptime.t`, `Date` a
   `Ptime.date`, `BigInt` an `int64` sent as a string, and `JSON` is JSON.
   Its integers are all `int`s: quantities, counts, positions and sizes in
@@ -152,6 +153,39 @@ optional unless the schema requires them. The values follow the schema:
   with connections but without `node`, such as Linear's or GitLab's, has
   variants under `Query` only. So does a keep list that leaves out the
   field `node` of `Query`. Deprecated connection fields have none.
+- **Filters**, with the `cloudflare` profile. A dataset's filter has a
+  field for each column, such as `date`, and one for each comparison of
+  it, `date_geq`, `date_in` and so on, a hundred or more in all, with
+  `AND` and `OR`. Its module has instead a value for each column, whose
+  type says which comparisons the schema has for it, and a `make` that
+  takes a list of conditions, built with `Filter`. The tests' schema has
+  such a filter:
+
+```ocaml
+# let module F = Constructs.Event_filter in
+  F.make Graphql_select.Filter.[ geq F.date (2026, 12, 1); like F.name "api-%" ] ;;
+- : Constructs.Types.event_filter = <abstr>
+# let module F = Constructs.Event_filter in
+  F.make Graphql_select.Filter.[ like F.date "api-%" ] ;;
+Line 2, characters 39-45:
+Error: The value F.date has type
+         (Ptime.date, [ `Eq | `Geq | `In | `Lt ], [ `EventFilter ]) column
+       but an expression was expected of type (string, [> `Like ], 'a) column
+       Type Ptime.date = int * int * int is not compatible with type string
+```
+
+A dataset's order, an enum whose values are each column with `_ASC` or
+`_DESC` after it, such as `date_ASC`, has a value for each column too,
+which `Order.asc` and `Order.desc` take: `Order.desc O.sum_requests`.
+An enum becomes an order only if no field returns it, since an order
+cannot be decoded.
+
+An array column, with `tags_has`, `tags_hasany` and the like, takes
+`Filter.has` and its kin. Cloudflare's `isPreview_in`, and the `_in` of
+its other `uint8` columns, take a `bytes`, the list's bytes in base64:
+`Filter.in_` sends its list of `int`s so. Any other comparison whose
+type is not its column's is left out, and the column's documentation
+says so.
 
 These pieces combine as in the README:
 
@@ -215,8 +249,12 @@ requests that an account's Workers served each day.
 
 A native program links every module that it uses whole, with all its
 fields. Cloudflare's `Account` type has hundreds of them, one per
-dataset, each with filter and `orderBy` types of its own, so a program
-that uses one of them links them all. Only a keep list avoids that.
+dataset, each with filter and `orderBy` types of its own. With the
+`cloudflare` profile, a dataset's field refers to these only through
+graphql-select's `Filter` and `Order`, so that a program links the
+filter and order of the datasets it queries, not of all those of
+`Account`: two zone datasets kept but not queried add 3 KB to a native
+program rather than 140 KB.
 
 js\_of\_ocaml and wasm\_of\_ocaml go further, and leave out the values
 that the program does not use. The generated code is written so that
