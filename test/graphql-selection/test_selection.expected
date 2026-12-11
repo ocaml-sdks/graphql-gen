@@ -696,3 +696,256 @@ query($ids: [ID!]!) {
   0 answers left
 ==== no IDs
   0 answers left
+== a directive of the operation
+query($country: CountryCode) @inContext(country: $country) {
+  viewer {
+    login
+  }
+}
+  $country = "FR"
+== compact
+query($country:CountryCode)@cached@inContext(country:$country){viewer{login}}
+  $country = "FR"
+== an argument named as a field's
+query($owner: String!, $name: String!, $owner_2: String) @inContext(owner: $owner_2) {
+  repository(owner: $owner, name: $name) {
+    name
+  }
+}
+  $owner = "ocaml"
+  $name = "dune"
+  $owner_2 = "someone"
+== the same directive in two queries: once
+query($country: CountryCode) @inContext(country: $country) @cached {
+  viewer {
+    login
+    name
+  }
+}
+  $country = "FR"
+== the same directive with other arguments
+  Invalid_argument: Graphql_select: @inContext twice in an operation, with other arguments
+== on a mutation
+mutation($input: AddStarInput!, $country: CountryCode) @inContext(country: $country) {
+  addStar(input: $input) {
+    clientMutationId
+  }
+}
+  $input = {"starrableId":"R_1"}
+  $country = "FR"
+==== the next pages keep the directive: under Query
+== request
+query($first: Int, $query: String!, $type: SearchType!, $country: CountryCode) @inContext(country: $country) {
+  search(first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $country = "FR"
+  $first = 2
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+== request
+query($after: String, $first: Int, $query: String!, $type: SearchType!, $country: CountryCode) @inContext(country: $country) {
+  search(after: $after, first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $after = "S2"
+  $country = "FR"
+  $first = 2
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+  dune, opam
+==== the next pages keep the directive: under an object, and in a batch
+== request
+query($owner: String!, $name: String!, $first: Int, $first_2: Int, $country: CountryCode) @inContext(country: $country) {
+  repository(owner: $owner, name: $name) {
+    id
+    issues(first: $first) {
+      nodes {
+        number
+        id
+        labels(first: $first_2) {
+          nodes {
+            name
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+  $country = "FR"
+  $first = 2
+  $first_2 = 2
+  $name = "dune"
+  $owner = "ocaml"
+== request
+query($id: ID!, $after: String, $first: Int, $first_2: Int, $country: CountryCode) @inContext(country: $country) {
+  node(id: $id) {
+    __typename
+    ... on Repository {
+      id
+      issues(after: $after, first: $first) {
+        nodes {
+          number
+          id
+          labels(first: $first_2) {
+            nodes {
+              name
+            }
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "C2"
+  $country = "FR"
+  $first = 2
+  $first_2 = 2
+  $id = "R_1"
+== request
+query($id: ID!, $after: String, $first: Int, $id_2: ID!, $after_2: String, $first_2: Int, $country: CountryCode) @inContext(country: $country) {
+  node_1: node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+  node_2: node(id: $id_2) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after_2, first: $first_2) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L2"
+  $after_2 = "L4"
+  $country = "FR"
+  $first = 2
+  $first_2 = 2
+  $id = "I_1"
+  $id_2 = "I_3"
+  #1: a, b, e
+  #2: c
+  #3: d, f
+  0 answers left
+==== drain_all: a request for each set of directives
+  (a request)
+  (a request)
+  (a request)
+== request
+query($after: String, $first: Int, $query: String!, $type: SearchType!) {
+  search(after: $after, first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $after = "S2"
+  $first = 1
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+== request
+query($after: String, $first: Int, $query: String!, $type: SearchType!, $country: CountryCode) @inContext(country: $country) {
+  search(after: $after, first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $after = "S2"
+  $country = "DE"
+  $first = 1
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+== request
+query($after: String, $first: Int, $query: String!, $type: SearchType!, $country: CountryCode) @inContext(country: $country) {
+  search(after: $after, first: $first, query: $query, type: $type) {
+    nodes {
+      __typename
+      ... on Repository {
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+  $after = "S2"
+  $country = "FR"
+  $first = 1
+  $query = "language:ocaml"
+  $type = "REPOSITORY"
+  fr, fr 2
+  de, de 2
+  plain, plain 2
+  a mixed batch: Invalid_argument: Graphql_select.Query.prepare_batch: the queries have other directives of the operation

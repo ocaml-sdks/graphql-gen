@@ -25,6 +25,7 @@ type thing_order = [ `ThingOrder ] Graphql_select.Order.t
 (* Enums. *)
 
 type kind = [ `Small | `LARGE | `Unknown_2 | `Date_ASC | `OLD | `Unknown of string ]
+type locale = [ `EN | `FR | `Unknown of string ]
 
 (* Custom scalars. *)
 

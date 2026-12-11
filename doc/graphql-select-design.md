@@ -212,6 +212,16 @@ a decoding error that carries the field's path.
   argument with a non-null default tell omission, which means the
   default, from an explicit null. GitHub's schema rarely if ever relies
   on this, so explicit null is limited to input objects.
+- **Directives of the operation**, such as Shopify's
+  `@inContext(country: FR)`, wrap a query: `Query.in_context ~country q`.
+  They belong to the operation rather than to a field, so a query
+  carries them up to the document, which prints each once; two queries
+  that disagree on one fail when the request is built. They pass to the
+  queries of the next pages, which a `Page.t` builds while decoding: the
+  plan hands them to the decoder. A batch shares one operation, so
+  `drain_all` puts the next pages of each set of directives in requests
+  of their own: a page of French prices never gets its next page in the
+  request of a page without a country.
 - **IDs** carry a phantom type in responses: `issue Id.t`. Arguments
   accept any `_ Id.t`, since GitHub's schema gives them all the type
   `ID`. Schemas with typed ID scalars, such as GitLab's `IssueID` and

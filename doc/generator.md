@@ -220,6 +220,27 @@ program links only the modules that it uses. `Query` and `Mutation` are
 the roots, whatever the schema calls them, and include
 `Graphql_select.Query` and `Graphql_select.Mutation`.
 
+A directive that the schema allows on a whole operation becomes a
+function of the root, which takes the directive's arguments and a query.
+Shopify's Storefront API has `@inContext`, which asks for the prices of
+a country or the text of a language:
+``Query.in_context ~country:`FR (Query.products_paged ~first:10 Product.title)``.
+The test schema's `@inContext` has a required argument and an optional
+one:
+
+```ocaml
+# Constructs.Query.in_context ;;
+- : ?country:Constructs.Types.locale ->
+    label:string -> 'a Constructs.Query.t -> 'a Constructs.Query.t
+= <fun>
+```
+
+The arguments are variables, as a field's, and the directive is printed
+once after them, even when several queries combined with `and+` carry
+it. The queries of the next pages keep it. A directive named as a field
+of the root gets a number, as other clashes do: `thing_2`. With
+`--keep`, the types of its arguments are kept too.
+
 ## Names
 
 `camelCase` becomes `snake_case`, as in openapi-gen. A name that is an

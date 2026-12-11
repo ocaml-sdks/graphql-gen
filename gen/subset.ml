@@ -52,6 +52,15 @@ let apply (keep : t) (schema : schema) =
     keep;
   Option.iter visit schema.query;
   List.iter (fun (n, _) -> visit n) keep;
+  (* The arguments of the directives of the operations that are kept. *)
+  let directive_args location root =
+    if Option.is_some root then
+      List.iter
+        (fun (d : directive) -> List.iter (fun (a : input_value) -> visit (named a.typ)) d.args)
+        (operation_directives location schema)
+  in
+  directive_args "QUERY" schema.query;
+  directive_args "MUTATION" (Option.bind schema.mutation (fun m -> if Hashtbl.mem seen m then Some m else None));
   let types = List.filter_map (fun (t : full_type) -> Hashtbl.find_opt seen t.name) schema.types in
   let mutation = Option.bind schema.mutation (fun m -> if Hashtbl.mem seen m then Some m else None) in
   { schema with types; mutation }

@@ -33,7 +33,13 @@ First release. These packages were part of
   deprecations as alerts. A connection field has a variant that gives a
   `Page.t`, `<field>_paged`, under `Query` and under the objects that
   the root field `node` finds by their `id`, and these objects have a
-  `lookup` of many by their IDs, through the root field `nodes`. Profiles map the custom scalars of GitHub,
+  `lookup` of many by their IDs, through the root field `nodes`. A
+  directive that the schema allows on an operation, such as Shopify's
+  `@inContext`, is a function of `Query` or `Mutation` that wraps a
+  query (`Graphql_select.Field.directive`), printed once in the
+  document and kept by the queries of the next pages. `drain_all` sends
+  the next pages of queries with other directives in requests of their
+  own, and `Query.prepare_batch` refuses to mix them. Profiles map the custom scalars of GitHub,
   of Cloudflare's Analytics API and of Shopify's Admin API, and say which integers are small enough
   for an `int`, by name: page sizes, and with GitHub's, every integer but
   ids, sizes in bytes and amounts in cents. `--keep` writes only the types that a

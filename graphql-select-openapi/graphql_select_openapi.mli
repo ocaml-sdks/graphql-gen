@@ -416,7 +416,9 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       ]}
       The queries of a request do not share fields, and each one's
       failure is its own: a parent that has gone fails the draining of its
-      connection, not the others'.
+      connection, not the others'. Nor do they mix directives of the
+      operation: the pages of a query made with Shopify's [in_context ~country]
+      get their next pages in requests of their own, with the directive.
 
       A request that fails as a whole, with an error of the document,
       such as a cost that the API refuses, or with a gateway's timeout (502

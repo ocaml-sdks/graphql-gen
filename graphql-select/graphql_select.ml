@@ -166,8 +166,14 @@ and fld = { name : string; args : field_arg list; tname : string; wrap : string 
    condition). *)
 type res = Key of string * res array | Frag of res array
 
-(* The errors of a reply, and those already attributed to a [null]. *)
-type env = { errors : G.error array; used : bool array }
+(* A directive of the operation, such as Shopify's
+   [@inContext(country: $country)]: its arguments are variables, as a
+   field's. *)
+type directive = { d_name : string; d_args : arg list }
+
+(* The errors of a reply, those already attributed to a [null], and the
+   directives of the operation, which the queries of the next pages keep. *)
+type env = { errors : G.error array; used : bool array; dirs : directive list }
 
 type 'a dec = env -> G.path_item list -> Jsont.object' -> res array -> int -> 'a
 (* [dec env rpath obj rs off]: [rpath] is the object's path, reversed,
@@ -175,15 +181,16 @@ type 'a dec = env -> G.path_item list -> Jsont.object' -> res array -> int -> 'a
    nodes. *)
 
 module Selection = struct
-  type (+'a, +'k) t = { nodes : node list; len : int; dec : 'a dec }
+  type (+'a, +'k) t = { nodes : node list; len : int; dec : 'a dec; dirs : directive list }
 
-  let pure x = { nodes = []; len = 0; dec = (fun _ _ _ _ _ -> x) }
+  let pure x = { nodes = []; len = 0; dec = (fun _ _ _ _ _ -> x); dirs = [] }
   let map f s = { s with dec = (fun env rp obj rs off -> f (s.dec env rp obj rs off)) }
 
   let both a b =
     {
       nodes = a.nodes @ b.nodes;
       len = a.len + b.len;
+      dirs = a.dirs @ b.dirs;
       dec =
         (fun env rp obj rs off ->
           let x = a.dec env rp obj rs off in
@@ -197,6 +204,7 @@ module Selection = struct
     {
       nodes = List.concat_map (fun s -> s.nodes) l;
       len = List.fold_left (fun n s -> n + s.len) 0 l;
+      dirs = List.concat_map (fun s -> s.dirs) l;
       dec =
         (fun env rp obj rs off ->
           let _, l = List.fold_left (fun (off, acc) s -> (off + s.len, s.dec env rp obj rs off :: acc)) (off, []) l in
@@ -233,7 +241,8 @@ module Selection = struct
               | _ -> raise (Fail (`Null (List.rev rp)))));
     }
 
-  let typename = { nodes = [ Typename ]; len = 1; dec = (fun _ rp obj rs off -> read_typename rp obj (key rs.(off))) }
+  let typename =
+    { nodes = [ Typename ]; len = 1; dec = (fun _ rp obj rs off -> read_typename rp obj (key rs.(off))); dirs = [] }
 end
 
 let rec is_prefix p l = match (p, l) with [], _ -> true | x :: p, y :: l -> x = y && is_prefix p l | _ :: _, [] -> false
@@ -310,6 +319,7 @@ module Field = struct
     {
       nodes = [ Fld f ];
       len = 1;
+      dirs = [];
       dec =
         (fun env rp obj rs off ->
           let k = Selection.key rs.(off) in
@@ -325,10 +335,14 @@ module Field = struct
     field ?args name tname ty (Some sel.nodes) (fun rs env rp j ->
         match j with Object (obj, _) -> sel.dec env rp obj rs 0 | _ -> Selection.fail rp "not an object")
 
+  let directive name args (sel : (_, _) Selection.t) : (_, _) Selection.t =
+    { sel with dirs = { d_name = name; d_args = present args } :: sel.dirs }
+
   let on tname possible (sel : (_, _) Selection.t) : (_, _) Selection.t =
     {
       nodes = [ Typename; Cond (tname, sel.nodes) ];
       len = 2;
+      dirs = [];
       dec =
         (fun env rp obj rs off ->
           if List.mem (Selection.read_typename rp obj (Selection.key rs.(off))) possible then
@@ -345,6 +359,7 @@ module Field = struct
     {
       nodes = Typename :: List.map (fun c -> Cond (c.tname, c.nodes)) l;
       len = 1 + List.length l;
+      dirs = [];
       dec =
         (fun env rp obj rs off ->
           let t = Selection.read_typename rp obj (Selection.key rs.(off)) in
@@ -901,13 +916,51 @@ module Request = struct
     definitions 0
 end
 
-type plan = { request : Request.t; res : res array }
+type plan = { request : Request.t; res : res array; dirs : directive list }
+
+(* The operation's directives: each once, in the order of their first
+   use; the same directive with other arguments is a mistake, which the
+   server would reject. *)
+let directives (l : directive list) =
+  List.fold_left
+    (fun acc d ->
+      match List.find_opt (fun e -> e.d_name = d.d_name) acc with
+      | None -> acc @ [ d ]
+      | Some e when e.d_args = d.d_args -> acc
+      | Some _ -> invalid_arg (Printf.sprintf "Graphql_select: @%s twice in an operation, with other arguments" d.d_name))
+    [] l
+
+(* The directives of an operation, as a string: two queries with the same
+   can share a request, in a batch. *)
+let directives_key (sel : (_, _) Selection.t) =
+  directives sel.dirs
+  |> List.map (fun d ->
+         "@" ^ d.d_name ^ "("
+         ^ String.concat ", " (List.map (fun a -> a.a_name ^ ": " ^ Format.asprintf "%a" Jsont.pp_json a.a_value) d.d_args)
+         ^ ")")
+  |> List.sort compare |> String.concat " "
 
 let plan ~mutation ?members ?(compact = false) ?operation_name (sel : (_, _) Selection.t) =
+  let dirs = directives sel.dirs in
   let res, block = resolve ~merge:(not mutation) ?members sel.nodes in
   let p = { buf = Buffer.create 256; compact; vars = []; var_names = Hashtbl.create 17 } in
   print_set p 0 block;
   let body = Buffer.contents p.buf in
+  let sep_ = if compact then "" else " " in
+  let dir_text =
+    String.concat ""
+      (List.map
+         (fun d ->
+           (if compact then "@" else " @") ^ d.d_name
+           ^
+           match d.d_args with
+           | [] -> ""
+           | args ->
+               "("
+               ^ String.concat ("," ^ sep_) (List.map (fun a -> a.a_name ^ ":" ^ sep_ ^ "$" ^ variable p a) args)
+               ^ ")")
+         dirs)
+  in
   let vars = List.rev p.vars in
   let sep = if compact then "" else " " in
   let query =
@@ -918,12 +971,13 @@ let plan ~mutation ?members ?(compact = false) ?operation_name (sel : (_, _) Sel
         (match vars with
         | [] -> ""
         | l -> "(" ^ String.concat ("," ^ sep) (List.map (fun (v, t, _) -> "$" ^ v ^ ":" ^ sep ^ t) l) ^ ")");
+        dir_text;
         sep;
         body;
         (if compact then "" else "\n");
       ]
   in
-  { request = { query; variables = List.map (fun (v, _, j) -> (v, j)) vars; operation_name }; res }
+  { request = { query; variables = List.map (fun (v, _, j) -> (v, j)) vars; operation_name }; res; dirs }
 
 let decode_plan plan (sel : (_, _) Selection.t) (reply : Jsont.json G.reply) =
   match reply.data with
@@ -933,7 +987,7 @@ let decode_plan plan (sel : (_, _) Selection.t) (reply : Jsont.json G.reply) =
       | l -> Error (`Rejected l))
   | Some (Object (obj, _)) -> (
       let errors = Array.of_list reply.errors in
-      let env = { errors; used = Array.make (Array.length errors) false } in
+      let env = { errors; used = Array.make (Array.length errors) false; dirs = plan.dirs } in
       match sel.dec env [] obj plan.res 0 with
       | v -> (
           match List.filteri (fun i _ -> not env.used.(i)) reply.errors with
@@ -970,7 +1024,7 @@ let decode_batch plan (sels : (_, _) Selection.t list) (reply : Jsont.json G.rep
       | l -> Error (`Rejected l))
   | Some (Object (obj, _)) ->
       let errors = Array.of_list reply.errors in
-      let env = { errors; used = Array.make (Array.length errors) false } in
+      let env = { errors; used = Array.make (Array.length errors) false; dirs = plan.dirs } in
       let rec keys acc = function Key (k, _) -> k :: acc | Frag a -> Array.fold_left keys acc a in
       let unused p = List.filter (fun i -> (not env.used.(i)) && p errors.(i)) (List.init (Array.length errors) Fun.id) in
       let take l =
@@ -1002,7 +1056,12 @@ module Query = struct
     let mutation = false
   end)
 
+  let directives_key = directives_key
+
   let prepare_batch ?compact ?operation_name (l : 'a t list) =
+    (match List.sort_uniq compare (List.map directives_key l) with
+    | [] | [ _ ] -> ()
+    | _ -> invalid_arg "Graphql_select.Query.prepare_batch: the queries have other directives of the operation");
     let members = Array.concat (List.mapi (fun i (s : _ Selection.t) -> Array.make s.len i) l) in
     let p = plan ~mutation:false ~members ?compact ?operation_name (Selection.list l) in
     (p.request, decode_batch p l)
@@ -1027,9 +1086,18 @@ module Page = struct
      merge when both are selected. *)
   let id () = Field.scalar "id" "ID" Field.(non_null named) Id.jsont
 
+  (* A page whose decoder knows the operation's directives ([env.dirs]),
+     which the query of the next page keeps: Shopify's [@inContext] asks
+     for the prices of a country, on every page. *)
+  let with_next f (s : (_, _) Selection.t) : (_, _) Selection.t =
+    { s with dec = (fun env rp obj rs off -> f env.dirs (s.dec env rp obj rs off)) }
+
+  let keep dirs (q : (_, _) Selection.t) : (_, _) Selection.t = { q with dirs = dirs @ q.dirs }
+
   let rec field ~typename conn after =
-    Selection.map
-      (fun (id, (items, info)) -> { items; next = Option.map (node ~typename conn id) (next_cursor after info) })
+    with_next
+      (fun dirs (id, (items, info)) ->
+        { items; next = Option.map (fun c -> keep dirs (node ~typename conn id c)) (next_cursor after info) })
       (Selection.both (id ()) (conn after))
 
   (* A parent that has gone, or that is now of another type, fails the
@@ -1042,8 +1110,8 @@ module Page = struct
          (Selection.required (Field.on typename [ typename ] (field ~typename conn (Some cursor)))))
 
   let rec root conn after =
-    Selection.map
-      (fun (items, info) -> { items; next = Option.map (fun c -> root conn (Some c)) (next_cursor after info) })
+    with_next
+      (fun dirs (items, info) -> { items; next = Option.map (fun c -> keep dirs (root conn (Some c))) (next_cursor after info) })
       (conn after)
 end
 

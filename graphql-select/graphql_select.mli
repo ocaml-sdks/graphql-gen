@@ -650,6 +650,12 @@ module Query : sig
       once rather than twice. It is for what sends queries, such as
       [Graphql_select_openapi.Query.op]. *)
 
+  val directives_key : 'a t -> string
+  (** [directives_key q] is the directives of the operation that [q]
+      carries, with their arguments, as a string: two queries can share a
+      batch ({!prepare_batch}) when their keys are equal. [""] for a query
+      without any. *)
+
   val prepare_batch :
     ?compact:bool ->
     ?operation_name:string ->
@@ -668,7 +674,12 @@ module Query : sig
       the whole document, for example because it costs too much, and when
       an error belongs to none of the queries.
       [Graphql_select_openapi.Make.drain_all] uses it to get the next
-      pages of many connections at once. *)
+      pages of many connections at once.
+
+      The queries share the operation, and so its directives: they must
+      carry the same ({!directives_key}), or [prepare_batch] raises
+      [Invalid_argument]. A query of a country's prices and one without a
+      country cannot share a request. *)
 end
 
 (** Mutations: selections on the root type [Mutation].
@@ -839,6 +850,21 @@ module Field : sig
   (** [obj name type typ sel] is the field [name], whose named type [type]
       is an object, an interface or a union, with the selection [sel] on
       it. The rest is as for {!scalar}. *)
+
+  val directive : string -> arg list -> ('a, 'k) Selection.t -> ('a, 'k) Selection.t
+  (** [directive name args q] is the query or mutation [q] with the
+      directive [@name(args)] on its operation, such as Shopify's
+      [@inContext(country: $country)]: its arguments are variables, as a
+      field's. It is for the roots, [Query] and [Mutation], whose modules
+      have a function for each directive that the schema allows on an
+      operation, such as [Query.in_context].
+
+      Combined with [and+], or in a batch, the queries share their
+      operation, and so its directives: each is printed once, and the
+      same directive with other arguments raises [Invalid_argument] when
+      the request is built. The queries of the next pages
+      ({!Graphql_select.Page}) keep the directives of the query whose
+      page they follow. *)
 
   val on : string -> string list -> ('a, 'm) Selection.t -> ('a option, 'k) Selection.t
   (** [on type possible sel] is the type condition

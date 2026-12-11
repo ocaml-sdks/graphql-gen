@@ -1495,6 +1495,98 @@
      "interfaces": null,
      "enumValues": null,
      "possibleTypes": null
+    },
+    {
+     "kind": "ENUM",
+     "name": "Locale",
+     "description": "A locale, which only a directive takes.",
+     "fields": null,
+     "inputFields": null,
+     "interfaces": null,
+     "enumValues": [
+      {
+       "name": "EN",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      },
+      {
+       "name": "FR",
+       "description": null,
+       "isDeprecated": false,
+       "deprecationReason": null
+      }
+     ],
+     "possibleTypes": null
+    }
+   ],
+   "directives": [
+    {
+     "name": "inContext",
+     "description": "The context of the operation.",
+     "locations": [
+      "QUERY",
+      "MUTATION"
+     ],
+     "args": [
+      {
+       "name": "country",
+       "description": "The locale.",
+       "type": {
+        "kind": "ENUM",
+        "name": "Locale",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "label",
+       "description": null,
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "String",
+         "ofType": null
+        }
+       },
+       "defaultValue": null
+      }
+     ]
+    },
+    {
+     "name": "thing",
+     "description": "A directive named as a field of the root.",
+     "locations": [
+      "QUERY"
+     ],
+     "args": []
+    },
+    {
+     "name": "skip",
+     "description": "Not on an operation.",
+     "locations": [
+      "FIELD",
+      "FRAGMENT_SPREAD",
+      "INLINE_FRAGMENT"
+     ],
+     "args": [
+      {
+       "name": "if",
+       "description": null,
+       "type": {
+        "kind": "NON_NULL",
+        "name": null,
+        "ofType": {
+         "kind": "SCALAR",
+         "name": "Boolean",
+         "ofType": null
+        }
+       },
+       "defaultValue": null
+      }
+     ]
     }
    ]
   }

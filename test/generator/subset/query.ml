@@ -20,3 +20,18 @@ let count ~since : (int64, Types.query) Selection.t =
 
 let shape ~sides (sel : ('a, Types.shape) Selection.t) : ('a option, Types.query) Selection.t =
   Field.obj "shape" "Shape" Field.named ~args:[ Field.arg "sides" "uint64!" Scalar.int sides ] sel
+
+(** [in_context q] is [q] with the directive [@inContext] on its operation.
+
+The context of the operation.
+
+{ul
+ {- [country]: The locale.}} *)
+let in_context ?country ~label (q : 'a t) : 'a t =
+  Field.directive "inContext" [ Field.opt "country" "Locale" Locale.jsont country; Field.arg "label" "String!" Jsont.string label ] q
+
+(** [thing q] is [q] with the directive [@thing] on its operation.
+
+A directive named as a field of the root. *)
+let thing (q : 'a t) : 'a t =
+  Field.directive "thing" [] q

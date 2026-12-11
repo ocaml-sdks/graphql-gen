@@ -91,3 +91,18 @@ let events ~(filter : Types.event_filter) : (string option list option, Types.qu
 (** [all_things] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}. *)
 let all_things_paged ?first ?after (sel : ('a, Types.thing) Selection.t) : ('a Page.t, Types.query) Selection.t =
   Page.root (fun after -> Connection.or_empty (all_things ?first ?after (Connection.page sel))) after
+
+(** [in_context q] is [q] with the directive [@inContext] on its operation.
+
+The context of the operation.
+
+{ul
+ {- [country]: The locale.}} *)
+let in_context ?country ~label (q : 'a t) : 'a t =
+  Field.directive "inContext" [ Field.opt "country" "Locale" Locale.jsont country; Field.arg "label" "String!" Jsont.string label ] q
+
+(** [thing_2 q] is [q] with the directive [@thing] on its operation.
+
+A directive named as a field of the root. *)
+let thing_2 (q : 'a t) : 'a t =
+  Field.directive "thing" [] q

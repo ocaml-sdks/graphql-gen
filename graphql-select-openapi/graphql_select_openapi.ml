@@ -205,7 +205,17 @@ module Make (Runner : R.RUNNER) = struct
             (List.init n (fun i ->
                  match failed.(i) with Some e -> Error e | None -> Ok (List.concat (List.rev got.(i)))))
       | pending ->
-          let* () = chunks pending in
+          (* A request for the queries of each set of directives of the
+             operation: those of a country's prices apart from the others. *)
+          let keyed = List.map (fun i -> (S.Query.directives_key (Option.get next.(i)), i)) pending in
+          let keys = List.sort_uniq compare (List.map fst keyed) in
+          let* () =
+            List.fold_left
+              (fun acc k ->
+                let* () = acc in
+                chunks (List.filter_map (fun (k', i) -> if k' = k then Some i else None) keyed))
+              (Runner.Io.return ()) keys
+          in
           rounds ()
     in
     rounds ()

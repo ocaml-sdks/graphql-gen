@@ -33,7 +33,14 @@ type full_type = {
   one_of : bool;
 }
 
-type schema = { query : string option; mutation : string option; types : full_type list }
+type directive = {
+  name : string;
+  description : string option;
+  locations : string list;  (** Such as ["QUERY"] or ["FIELD"]. *)
+  args : input_value list;
+}
+
+type schema = { query : string option; mutation : string option; types : full_type list; directives : directive list }
 
 let member k = function `Assoc l -> ( try List.assoc k l with Not_found -> `Null) | _ -> `Null
 let str_opt = function `String s -> Some s | _ -> None
@@ -95,6 +102,18 @@ let full_type j =
     one_of = bool (member "isOneOf" j);
   }
 
+let directive j : directive =
+  {
+    name = str (member "name" j);
+    description = str_opt (member "description" j);
+    locations = list str (member "locations" j);
+    args = list input_value (member "args" j);
+  }
+
+(* The directives of an operation: those whose locations include
+   [location], ["QUERY"] or ["MUTATION"]. *)
+let operation_directives location (s : schema) = List.filter (fun (d : directive) -> List.mem location d.locations) s.directives
+
 let of_json j =
   let s =
     match member "__schema" j with
@@ -105,6 +124,11 @@ let of_json j =
     | s -> s
   in
   let root k = str_opt (member "name" (member k s)) in
-  { query = root "queryType"; mutation = root "mutationType"; types = list full_type (member "types" s) }
+  {
+    query = root "queryType";
+    mutation = root "mutationType";
+    types = list full_type (member "types" s);
+    directives = list directive (member "directives" s);
+  }
 
 let of_file path = of_json (Yojson.Safe.from_file path)

@@ -480,12 +480,36 @@ let type_module ctx (t : full_type) =
             (List.map (fun (p, l) -> Printf.sprintf "Option.map (Field.case %S [ %S ]) %s" p p l) members))));
   Buffer.contents b
 
+(* A directive of the operation, such as [@inContext(country: ...)]: a
+   function of the query or mutation. *)
+let emit_directive ctx b ~used (d : directive) =
+  let name = uniq !used (N.value_name d.name) in
+  used := name :: !used;
+  let q = uniq (List.map (fun (a : input_value) -> N.value_name a.name) d.args) "q" in
+  let xs = args ctx ~avoid:[ q ] d.args in
+  let params = String.concat "" (List.map (fun x -> param x ^ " ") xs) in
+  let doc =
+    join
+      [
+        Printf.sprintf "[%s q] is [q] with the directive [@%s] on its operation." name d.name;
+        Option.value (md d.description) ~default:"";
+        list_doc (List.map (fun x -> (x.label, x.a.description)) xs);
+      ]
+  in
+  item b ~doc ~deprecation:None
+    (Printf.sprintf "let %s %s(%s : 'a t) : 'a t =\n  Field.directive %S %s %s" name params q d.name
+       (match xs with [] -> "[]" | xs -> "[ " ^ String.concat "; " (List.map arg_item xs) ^ " ]")
+       q)
+
 let root_module ctx (t : full_type) ~m ~phantom:ph ~what =
   let b = Buffer.create 4096 in
   module_doc b (join [ Printf.sprintf "The root of %s, [%s]." what t.name; Option.value (md t.description) ~default:"" ]);
   Printf.bprintf b "open Graphql_select\ninclude Graphql_select.%s\n" m;
-  let used = ref [ "request"; "decode"; "prepare" ] in
+  let used = ref [ "request"; "decode"; "prepare"; "prepare_batch" ] in
   emit_fields ctx b ~self:ph ~used ~paged:(m = "Query") ~parent:None t.fields;
+  List.iter
+    (fun (d : directive) -> emit_directive ctx b ~used d)
+    (operation_directives (String.uppercase_ascii m) ctx.schema);
   Buffer.contents b
 
 (* An enum's or custom scalar's codec, built on first use: [Jsont.rec']

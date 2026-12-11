@@ -1,13 +1,14 @@
 ; The modules that graphql-gen writes for the part of constructs/schema.json
 ; that the keep list names, promoted so that they can be read and diffed:
 ; Thing keeps two fields, SearchResult and Shape only their case for Thing,
-; and the root of mutations, which nothing reaches, is left out.
+; and the root of mutations, which nothing reaches, is left out. Locale,
+; which only the directive @inContext takes, is kept with it.
 (library
  (name constructs_subset)
  (libraries graphql-select jsont ptime))
 
 (rule
- (targets types.ml query.ml selection.ml id.ml kind.ml search_result.ml shape.ml thing.ml)
+ (targets types.ml query.ml selection.ml id.ml kind.ml search_result.ml shape.ml thing.ml locale.ml)
  (deps keep ../constructs/schema.json)
  (mode promote)
  (action

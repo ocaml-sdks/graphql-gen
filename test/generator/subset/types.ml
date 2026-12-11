@@ -15,3 +15,4 @@ type search_result
 (* Enums. *)
 
 type kind = [ `Small | `LARGE | `Unknown_2 | `Date_ASC | `OLD | `Unknown of string ]
+type locale = [ `EN | `FR | `Unknown of string ]

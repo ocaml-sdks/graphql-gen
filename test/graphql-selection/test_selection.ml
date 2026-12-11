@@ -688,3 +688,115 @@ let () =
     ];
   lookup ~quiet:true "fewer values than IDs" [ "I_1"; "I_2" ] [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ];
   lookup ~quiet:true "no IDs" [] []
+
+(* Directives of the operation (Graphql_select.Field.directive), such as
+   Shopify's @inContext, which GitHub's schema does not have: printed
+   once, after the variables; merged when queries are combined; kept on
+   the queries of the next pages, under the root and under an object. *)
+let in_context ?country ?owner q =
+  S.Field.directive "inContext"
+    [ S.Field.opt "country" "CountryCode" Jsont.string country; S.Field.opt "owner" "String" Jsont.string owner ]
+    q
+
+let cached q = S.Field.directive "cached" [] q
+
+let () =
+  let login = Query.viewer User.login in
+  query "a directive of the operation" (in_context ~country:"FR" login);
+  print_request "compact" (Query.request ~compact:true (cached (in_context ~country:"FR" login)));
+  query "an argument named as a field's"
+    (in_context ~owner:"someone" (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name));
+  query "the same directive in two queries: once"
+    (let+ a = in_context ~country:"FR" login and+ b = cached (in_context ~country:"FR" (Query.viewer User.name)) in
+     (a, b));
+  (match Query.request (let+ a = in_context ~country:"FR" login and+ b = in_context ~country:"DE" login in (a, b)) with
+  | _ -> print_endline "== the same directive with other arguments\n  printed?!"
+  | exception Invalid_argument m -> Printf.printf "== the same directive with other arguments\n  Invalid_argument: %s\n" m);
+  mutation "on a mutation"
+    (S.Field.directive "inContext"
+       [ S.Field.arg "country" "CountryCode" Jsont.string "FR" ]
+       (Mutation.add_star ~input:(Add_star_input.make ~starrable_id:(Id.of_string "R_1") ()) Add_star_payload.client_mutation_id))
+
+let () =
+  print_endline "==== the next pages keep the directive: under Query";
+  let names =
+    in_context ~country:"FR"
+      (Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY (Search_result_item.on_repository Repository.name))
+  in
+  let client =
+    Script.client
+      [
+        {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"dune"}],"pageInfo":{"hasNextPage":true,"endCursor":"S2"}}}}|};
+        {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"opam"}],"pageInfo":{"hasNextPage":false,"endCursor":"S3"}}}}|};
+      ]
+  in
+  match Run_script.query client names with
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Ok page -> (
+      match Run_script.drain client page with
+      | Ok l -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"-") l))
+      | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+
+let () =
+  print_endline "==== the next pages keep the directive: under an object, and in a batch";
+  let client =
+    Script.client
+      [
+        first_issues;
+        Printf.sprintf {|{"data":{"node":{"__typename":"Repository","id":"R_1","issues":%s}}}|}
+          (issue_page [ (3, [ "d" ], (true, "L4")) ] ~next:(false, "C3"));
+        Printf.sprintf
+          {|{"data":{"node_1":{"__typename":"Issue","id":"I_1","labels":%s},"node_2":{"__typename":"Issue","id":"I_3","labels":%s}}}|}
+          (labels_json [ "e" ] ~next:(false, "L3"))
+          (labels_json [ "f" ] ~next:(false, "L5"));
+      ]
+  in
+  match Run_script.query client (in_context ~country:"FR" issues) with
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Ok None -> print_endline "  no repository"
+  | Ok (Some (_, issues)) -> (
+      match Run_script.drain client issues with
+      | Error e -> Format.printf "  error: %a@." O.pp_failure e
+      | Ok l ->
+          let labels = Run_script.drain_all client (List.map snd l) in
+          List.iter2
+            (fun (n, _) -> function
+              | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
+              | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+            l labels;
+          Printf.printf "  %d answers left\n" (List.length client.answers))
+
+(* drain_all: the pages of queries with other directives of the operation
+   get their next pages in requests of their own; prepare_batch refuses to
+   mix them. *)
+let () =
+  print_endline "==== drain_all: a request for each set of directives";
+  let search ?country () =
+    let q = Query.search_paged ~first:1 ~query:"language:ocaml" ~type_:`REPOSITORY (Search_result_item.on_repository Repository.name) in
+    match country with Some c -> in_context ~country:c q | None -> q
+  in
+  let page name ~next =
+    Printf.sprintf {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":%S}],"pageInfo":{"hasNextPage":%b,"endCursor":"S2"}}}}|}
+      name next
+  in
+  let client =
+    Script.client ~quiet:true
+      [ page "fr" ~next:true; page "de" ~next:true; page "plain" ~next:true; page "plain 2" ~next:false ]
+  in
+  let first q = match Run_script.query client q with Ok p -> p | Error _ -> failwith "first page" in
+  let fr = first (search ~country:"FR" ()) in
+  let de = first (search ~country:"DE" ()) in
+  let plain = first (search ()) in
+  let pages = [ fr; de; plain ] in
+  (* The next pages' requests, printed: the plain one first, then by
+     country. *)
+  client.answers <- [ page "plain 2" ~next:false; page "de 2" ~next:false; page "fr 2" ~next:false ];
+  let results = Run_script.drain_all { client with quiet = false } pages in
+  List.iter
+    (function
+      | Ok names -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"-") names))
+      | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+    results;
+  (match S.Query.prepare_batch (List.map (fun (p : _ S.Page.t) -> Option.get p.next) pages) with
+  | _ -> print_endline "  a mixed batch: built?!"
+  | exception Invalid_argument m -> Printf.printf "  a mixed batch: Invalid_argument: %s\n" m)
