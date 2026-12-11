@@ -14,11 +14,17 @@ open Selection
 let print_request (r : Graphql_select.Request.t) =
   print_string r.query;
   List.iter
-    (fun (k, v) -> Printf.printf "  $%s = %s\n" k (Result.get_ok (Jsont_bytesrw.encode_string Jsont.json v)))
+    (fun (k, v) ->
+      Printf.printf "  $%s = %s\n" k
+        (Result.get_ok (Jsont_bytesrw.encode_string Jsont.json v)))
     r.variables
 
 let decode q body =
-  match Jsont_bytesrw.decode_string Graphql_select.Response.(reply_jsont Jsont.json) body with
+  match
+    Jsont_bytesrw.decode_string
+      Graphql_select.Response.(reply_jsont Jsont.json)
+      body
+  with
   | Error e -> Error (`Decode ([], e))
   | Ok r -> Query.decode q r
 
@@ -31,9 +37,13 @@ let shape =
 let things =
   let filter =
     Thing_filter.(
-      make ~date_geq:(2026, 12, 1) ~and_:[ make ~name:"a" (); make ~kind:`Small () ] ~limit:5 () |> clear_sel)
+      make ~date_geq:(2026, 12, 1)
+        ~and_:[ make ~name:"a" (); make ~kind:`Small () ]
+        ~limit:5 ()
+      |> clear_sel)
   in
-  Query.things ~limit:10 ~filter ~order_by:[ Order.desc Thing_order.date ]
+  Query.things ~limit:10 ~filter
+    ~order_by:[ Order.desc Thing_order.date ]
     (let+ id = Thing.id
      and+ name = Thing.name
      and+ kind = Thing.type_
@@ -44,7 +54,10 @@ let things =
 
 let search =
   Query.search ~text:"x" ~type_:(`Unknown "HUGE")
-    (Search_result.cases ~thing:Thing.name ~list:(List_2.items |> map (fun _ -> "a list")) ~other:(fun t -> "other " ^ t) ())
+    (Search_result.cases ~thing:Thing.name
+       ~list:(List_2.items |> map (fun _ -> "a list"))
+       ~other:(fun t -> "other " ^ t)
+       ())
 
 let q =
   let+ things = things
@@ -69,7 +82,7 @@ let () =
   in
   match decode q body with
   | Error e -> Format.printf "failed: %a@." Graphql_select.Error.pp e
-  | Ok (things, search, matrix, request, shape, old) ->
+  | Ok (things, search, matrix, request, shape, old) -> (
       List.iter
         (fun (id, name, kind, tags, url, at) ->
           Printf.printf "thing %s %s %s [%s] %s %s\n" (Id.to_string id) name
@@ -80,7 +93,9 @@ let () =
         things;
       Printf.printf "search %s\n"
         (match search with
-        | Some l -> String.concat "; " (List.map (function Some s -> s | None -> "null") l)
+        | Some l ->
+            String.concat "; "
+              (List.map (function Some s -> s | None -> "null") l)
         | None -> "null");
       Printf.printf "matrix %s\n"
         (match matrix with
@@ -88,23 +103,34 @@ let () =
             String.concat "; "
               (List.map
                  (function
-                   | Some l -> String.concat "," (List.map (function Some n -> Int64.to_string n | None -> "null") l)
+                   | Some l ->
+                       String.concat ","
+                         (List.map
+                            (function
+                              | Some n -> Int64.to_string n | None -> "null")
+                            l)
                    | None -> "null")
                  l)
         | None -> "null");
-      Printf.printf "request %s, old %s\n" (Option.value request ~default:"-") (Option.value old ~default:"-");
+      Printf.printf "request %s, old %s\n"
+        (Option.value request ~default:"-")
+        (Option.value old ~default:"-");
       match shape with
       | Some (sides, area, thing) ->
           Printf.printf "shape %Ld %s %s\n" sides
             (match area with Some a -> string_of_float a | None -> "-")
             (Option.value thing ~default:"-")
-      | None -> print_endline "shape null"
+      | None -> print_endline "shape null")
 
 let () =
   print_endline "== a mutation";
   print_request
     (Mutation.request
-       (Mutation.rename ~input:Rename_input.(make ~id:(Id.of_string "t1") ~name:"new" () |> clear_note) Thing.name))
+       (Mutation.rename
+          ~input:
+            Rename_input.(
+              make ~id:(Id.of_string "t1") ~name:"new" () |> clear_note)
+          Thing.name))
 
 (* A type condition on an interface (Shape) under a union whose members
    implement it, or some of them: Some for a Thing, None for the others. *)
@@ -112,7 +138,8 @@ let () =
   print_endline "== a type condition on an interface, in a union";
   let q =
     Query.search ~text:"x"
-      (let+ sides = Search_result.on_shape Shape.sides and+ name = Search_result.on_thing Thing.name in
+      (let+ sides = Search_result.on_shape Shape.sides
+       and+ name = Search_result.on_thing Thing.name in
        (sides, name))
   in
   print_request (Query.request q);
@@ -137,14 +164,20 @@ let () =
    input object. *)
 let () =
   print_endline "== @oneOf inputs";
-  print_request (Query.request (Query.thing_by ~ref:(Thing_ref.id (Id.of_string "t1")) Thing.name));
-  print_request (Query.request (Query.thing_by ~ref:(Thing_ref.tags [ "a"; "b" ]) Thing.name));
+  print_request
+    (Query.request
+       (Query.thing_by ~ref:(Thing_ref.id (Id.of_string "t1")) Thing.name));
+  print_request
+    (Query.request
+       (Query.thing_by ~ref:(Thing_ref.tags [ "a"; "b" ]) Thing.name));
   print_request
     (Mutation.request
        (Mutation.rename
           ~input:
             (Rename_input.make ~id:(Id.of_string "t1") ~name:"new"
-               ~target:(Thing_ref.renamed (Rename_input.make ~id:(Id.of_string "t2") ~name:"old" ()))
+               ~target:
+                 (Thing_ref.renamed
+                    (Rename_input.make ~id:(Id.of_string "t2") ~name:"old" ()))
                ())
           Thing.name))
 
@@ -159,12 +192,15 @@ let () =
       match decode q body with
       | Error e -> Format.printf "failed: %a@." Graphql_select.Error.pp e
       | Ok (p : _ Page.t) ->
-          Printf.printf "[%s], %s\n" (String.concat ", " p.items)
+          Printf.printf "[%s], %s\n"
+            (String.concat ", " p.items)
             (match p.next with
             | None -> "the last page"
             | Some next -> (
                 match List.assoc_opt "after" (Query.request next).variables with
-                | Some a -> "next after " ^ Result.get_ok (Jsont_bytesrw.encode_string Jsont.json a)
+                | Some a ->
+                    "next after "
+                    ^ Result.get_ok (Jsont_bytesrw.encode_string Jsont.json a)
                 | None -> "next?")))
     [
       {|{"data":{"allThings":{"nodes":[{"name":"one"},{"name":"two"}],"pageInfo":{"hasNextPage":true,"endCursor":"c2"}}}}|};

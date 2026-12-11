@@ -7,6 +7,7 @@ module R = struct
   include Openapi_runtime
   include Openapi_runner
 end
+
 module S = Graphql_select
 module O = Graphql_select_openapi
 open Github_graphql
@@ -41,8 +42,10 @@ let dune_issues ?after () =
 let () =
   query "nested: a connection, its nodes and pageInfo" (dune_issues ());
   query "with a cursor" (dune_issues ~after:"Y3Vyc29yOjI=" ());
-  Printf.printf "== the document depends only on the shape: other cursor, same document: %b\n"
-    ((Query.request (dune_issues ~after:"Y3Vyc29yOjI=" ())).query = (Query.request (dune_issues ~after:"Y3Vyc29yOjQ=" ())).query);
+  Printf.printf
+    "== the document depends only on the shape: other cursor, same document: %b\n"
+    ((Query.request (dune_issues ~after:"Y3Vyc29yOjI=" ())).query
+   = (Query.request (dune_issues ~after:"Y3Vyc29yOjQ=" ())).query);
   query "merging: equal arguments merge, recursively"
     (Query.repository ~owner:"ocaml" ~name:"dune"
        (let+ _ = Repository.name
@@ -53,9 +56,13 @@ let () =
         and+ _ = Repository.issues ~first:10 (Connection.nodes Issue.url) in
         ()));
   query "two repositories at the root (and+): one request, aliased"
-    (let+ a = Query.repository ~owner:"ocaml" ~name:"dune" Repository.stargazer_count
-     and+ b = Query.repository ~owner:"ocaml" ~name:"opam" Repository.stargazer_count
-     and+ c = Query.repository ~owner:"ocaml" ~name:"dune" Repository.name_with_owner in
+    (let+ a =
+       Query.repository ~owner:"ocaml" ~name:"dune" Repository.stargazer_count
+     and+ b =
+       Query.repository ~owner:"ocaml" ~name:"opam" Repository.stargazer_count
+     and+ c =
+       Query.repository ~owner:"ocaml" ~name:"dune" Repository.name_with_owner
+     in
      (a, b, c));
   query "a union: state differs in type, title does not"
     (Query.repository ~owner:"ocaml" ~name:"dune"
@@ -65,14 +72,21 @@ let () =
                (let+ s = Issue.state and+ t = Issue.title in
                 (Issue_state.to_string s, t))
              ~pull_request:
-               (let+ s = Pull_request.state and+ t = Pull_request.title and+ m = Pull_request.merged in
-                (Pull_request_state.to_string s ^ (if m then " (merged)" else ""), t))
+               (let+ s = Pull_request.state
+                and+ t = Pull_request.title
+                and+ m = Pull_request.merged in
+                ( (Pull_request_state.to_string s
+                  ^ if m then " (merged)" else ""),
+                  t ))
              ~other:(fun t -> (t, "?"))
              ())));
   query "an interface: node(id:), on_<type>"
     (Query.node ~id:(Id.of_string "I_kwDOAB")
        (let+ id = Node.id
-        and+ i = Node.on_issue (let+ n = Issue.number and+ a = Issue.author Actor.login in (n, a))
+        and+ i =
+          Node.on_issue
+            (let+ n = Issue.number and+ a = Issue.author Actor.login in
+             (n, a))
         and+ p = Node.on_pull_request Pull_request.number
         and+ u = Node.on_user (Selection.map Option.some User.login) in
         (id, i, p, u)));
@@ -81,46 +95,78 @@ let () =
        (let+ i = Node.on_issue (Issue.author Actor.login)
         and+ p = Node.on_pull_request (Pull_request.author Actor.url) in
         (i, p)));
-  query "empty selections" (let+ () = Query.viewer (pure ()) and+ () = pure () in ());
+  query "empty selections"
+    (let+ () = Query.viewer (pure ()) and+ () = pure () in
+     ());
   query "nothing at all" (pure ());
   query "an input object, a date, an enum list"
     (Query.repository ~owner:"ocaml" ~name:"dune"
-       (Repository.issues ~last:3 ~labels:[ "bug" ] ~states:[ `OPEN; `Unknown "LOCKED" ]
+       (Repository.issues ~last:3 ~labels:[ "bug" ]
+          ~states:[ `OPEN; `Unknown "LOCKED" ]
           ~order_by:(Issue_order.make ~direction:`DESC ~field:`CREATED_AT ())
           (Connection.nodes Issue.created_at)));
   query "a required root, rate limit"
-    (let+ v = Query.viewer User.login and+ r = Selection.required (Query.rate_limit Rate_limit.cost) in
+    (let+ v = Query.viewer User.login
+     and+ r = Selection.required (Query.rate_limit Rate_limit.cost) in
      (v, r));
-  print_request "an operation name" (Query.request ~operation_name:"Viewer" (Query.viewer User.login));
+  print_request "an operation name"
+    (Query.request ~operation_name:"Viewer" (Query.viewer User.login));
   print_request "compact: a union, aliases, an interface"
     (Query.request ~compact:true ~operation_name:"Compact"
        (let+ a =
           Query.repository ~owner:"ocaml" ~name:"dune"
             (Repository.issue_or_pull_request ~number:1
                (Issue_or_pull_request.cases
-                  ~issue:(let+ _ = Issue.state and+ _ = Issue.title in ())
-                  ~pull_request:(let+ _ = Pull_request.state and+ _ = Pull_request.title in ())
+                  ~issue:
+                    (let+ _ = Issue.state and+ _ = Issue.title in
+                     ())
+                  ~pull_request:
+                    (let+ _ = Pull_request.state and+ _ = Pull_request.title in
+                     ())
                   ~other:ignore ()))
-        and+ b = Query.node ~id:(Id.of_string "I_1") (Node.on_issue (Issue.author Actor.login))
+        and+ b =
+          Query.node ~id:(Id.of_string "I_1")
+            (Node.on_issue (Issue.author Actor.login))
         and+ c = Query.viewer (pure ()) in
         (a, b, c)));
-  let star id = Mutation.add_star ~input:(Add_star_input.make ~starrable_id:(Id.of_string id) ()) Add_star_payload.client_mutation_id in
+  let star id =
+    Mutation.add_star
+      ~input:(Add_star_input.make ~starrable_id:(Id.of_string id) ())
+      Add_star_payload.client_mutation_id
+  in
   mutation "mutations are never merged"
     (let+ a = star "R_1" and+ b = star "R_1" and+ c = star "R_2" in
      (a, b, c));
-  print_request "compact: a mutation" (Mutation.request ~compact:true (let+ a = star "R_1" and+ b = star "R_2" in (a, b)));
-  print_request "compact: no variables" (Query.request ~compact:true (Query.viewer (let+ a = User.login and+ () = pure () in a)));
+  print_request "compact: a mutation"
+    (Mutation.request ~compact:true
+       (let+ a = star "R_1" and+ b = star "R_2" in
+        (a, b)));
+  print_request "compact: no variables"
+    (Query.request ~compact:true
+       (Query.viewer
+          (let+ a = User.login and+ () = pure () in
+           a)));
   mutation "an explicit null"
     (Mutation.add_star
        ~input:
-         (Add_star_input.make ~starrable_id:(Id.of_string "R_1") ~client_mutation_id:"x" ()
+         (Add_star_input.make ~starrable_id:(Id.of_string "R_1")
+            ~client_mutation_id:"x" ()
          |> Add_star_input.clear_client_mutation_id)
        (Add_star_payload.starrable Starrable.viewer_has_starred));
-  let op = O.Query.op (Query.viewer User.login) and m = O.Mutation.op (star "R_1") in
-  let http = R.to_http ~base_url:"https://api.github.com" ~auth:(R.Token "t") op in
-  Printf.printf "== operations\n  query: %s %s, idempotent %b, mutation %b\n  mutation: idempotent %b, mutation %b\n  body: %s\n"
-    http.meth http.url (op.idempotent = Some true) (op.mutation = Some true) (m.idempotent = Some true) (m.mutation = Some true)
-    (Option.get http.body)
+  let op = O.Query.op (Query.viewer User.login)
+  and m = O.Mutation.op (star "R_1") in
+  let http =
+    R.to_http ~base_url:"https://api.github.com" ~auth:(R.Token "t") op
+  in
+  Printf.printf
+    "== operations\n\
+    \  query: %s %s, idempotent %b, mutation %b\n\
+    \  mutation: idempotent %b, mutation %b\n\
+    \  body: %s\n"
+    http.meth http.url
+    (op.idempotent = Some true)
+    (op.mutation = Some true) (m.idempotent = Some true)
+    (m.mutation = Some true) (Option.get http.body)
 
 (* Decoding: canned responses through the operations, as a runner would
    decode them. *)
@@ -134,18 +180,35 @@ let show pp title op body =
   | Ok v -> Format.printf "  ok: %a@." pp v
   | Error e ->
       Format.printf "  error: %a@." O.pp_failure e;
-      let kinds = List.map Error_kind.to_string (Error_kind.of_errors (O.failure_errors e)) in
-      if kinds <> [] then Printf.printf "  kinds: %s\n" (String.concat ", " kinds)
+      let kinds =
+        List.map Error_kind.to_string
+          (Error_kind.of_errors (O.failure_errors e))
+      in
+      if kinds <> [] then
+        Printf.printf "  kinds: %s\n" (String.concat ", " kinds)
 
-let pp_list pp = Format.pp_print_list ~pp_sep:(fun ppf () -> Format.fprintf ppf ";@ ") pp
-let pp_opt pp ppf = function None -> Format.fprintf ppf "None" | Some v -> Format.fprintf ppf "Some %a" pp v
-let pp_issue ppf i = Format.fprintf ppf "#%d %S [%s]" i.number i.title (String.concat ", " i.labels)
+let pp_list pp =
+  Format.pp_print_list ~pp_sep:(fun ppf () -> Format.fprintf ppf ";@ ") pp
+
+let pp_opt pp ppf = function
+  | None -> Format.fprintf ppf "None"
+  | Some v -> Format.fprintf ppf "Some %a" pp v
+
+let pp_issue ppf i =
+  Format.fprintf ppf "#%d %S [%s]" i.number i.title
+    (String.concat ", " i.labels)
 
 let pp_page ppf (p : S.Connection.page_info) =
-  Format.fprintf ppf "{next %b, cursor %s}" p.has_next_page (Option.value p.end_cursor ~default:"-")
+  Format.fprintf ppf "{next %b, cursor %s}" p.has_next_page
+    (Option.value p.end_cursor ~default:"-")
 
-let pp_issues = pp_opt (fun ppf (l, p) -> Format.fprintf ppf "[%a] %a" (pp_list pp_issue) l pp_page p)
-let pp_result pp ppf = function Ok v -> pp ppf v | Error e -> Format.fprintf ppf "Error (%a)" S.Error.pp e
+let pp_issues =
+  pp_opt (fun ppf (l, p) ->
+      Format.fprintf ppf "[%a] %a" (pp_list pp_issue) l pp_page p)
+
+let pp_result pp ppf = function
+  | Ok v -> pp ppf v
+  | Error e -> Format.fprintf ppf "Error (%a)" S.Error.pp e
 
 let issues_op = O.Query.op (dune_issues ())
 
@@ -155,10 +218,13 @@ let issue_json n title labels =
 
 let () =
   show pp_issues "a connection" issues_op
-    (Printf.sprintf {|{"data":{"repository":{"issues":{"nodes":[%s,%s],"pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29yOjI="}}}}}|}
-       (issue_json 12 "A" [ "bug"; "easy" ]) (issue_json 15 "B" []));
+    (Printf.sprintf
+       {|{"data":{"repository":{"issues":{"nodes":[%s,%s],"pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29yOjI="}}}}}|}
+       (issue_json 12 "A" [ "bug"; "easy" ])
+       (issue_json 15 "B" []));
   show pp_issues "a null node, no error: left out" issues_op
-    (Printf.sprintf {|{"data":{"repository":{"issues":{"nodes":[null,%s],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}|}
+    (Printf.sprintf
+       {|{"data":{"repository":{"issues":{"nodes":[null,%s],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}|}
        (issue_json 15 "B" []));
   show pp_issues "a null node with an error under it: the error" issues_op
     (Printf.sprintf
@@ -167,7 +233,8 @@ let () =
        (issue_json 15 "B" []));
   show pp_issues "a missing repository: not None, but its error" issues_op
     {|{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"locations":[{"line":2,"column":3}],"message":"Could not resolve to a Repository with the name 'ocaml/dune'."}]}|};
-  show pp_issues "a null repository without error" issues_op {|{"data":{"repository":null}}|};
+  show pp_issues "a null repository without error" issues_op
+    {|{"data":{"repository":null}}|};
   show pp_issues "a response without data (validation): rejected" issues_op
     {|{"errors":[{"path":["query","repository","stars"],"extensions":{"code":"undefinedField"},"locations":[{"line":3,"column":5}],"message":"Field 'stars' doesn't exist on type 'Repository'"}]}|};
   show pp_issues "the node limit" issues_op
@@ -176,7 +243,8 @@ let () =
     {|{"data":{"repository":{"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}},"errors":[{"type":"SOMETHING_NEW","message":"?","path":["repository","issues"]}]}|};
   show pp_issues "a value that does not decode" issues_op
     {|{"data":{"repository":{"issues":{"nodes":[{"number":"x","title":"A","labels":null}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}|};
-  show pp_issues "a missing key" issues_op {|{"data":{"repository":{"issues":{"nodes":[{"title":"A","labels":null}]}}}}|};
+  show pp_issues "a missing key" issues_op
+    {|{"data":{"repository":{"issues":{"nodes":[{"title":"A","labels":null}]}}}}|};
   print_endline "== an HTTP failure";
   match decode ~status:502 issues_op "" with
   | Error (`Failed e) -> Format.printf "  `Failed (%a)@." R.pp_error e
@@ -192,8 +260,13 @@ let () =
             (let+ n = Issue.number and+ a = Issue.author Actor.login in
              (n, a))))
   in
-  let pp = pp_opt (pp_list (fun ppf (n, a) -> Format.fprintf ppf "#%d by %a" n (pp_opt Format.pp_print_string) a)) in
-  show pp "a nullable author: null" (O.Query.op q) {|{"data":{"repository":{"issues":{"nodes":[{"number":1,"author":null}]}}}}|};
+  let pp =
+    pp_opt
+      (pp_list (fun ppf (n, a) ->
+           Format.fprintf ppf "#%d by %a" n (pp_opt Format.pp_print_string) a))
+  in
+  show pp "a nullable author: null" (O.Query.op q)
+    {|{"data":{"repository":{"issues":{"nodes":[{"number":1,"author":null}]}}}}|};
   show pp "a nullable author, nulled by an error under it" (O.Query.op q)
     {|{"data":{"repository":{"issues":{"nodes":[{"number":1,"author":null}]}}},"errors":[{"message":"boom","path":["repository","issues","nodes",0,"author","login"]}]}|};
   show pp "an error elsewhere: not the author's, unexplained" (O.Query.op q)
@@ -201,20 +274,36 @@ let () =
 
 (* Aliases: each decoder reads its response key; errors by full path. *)
 let () =
-  let repo name = Query.repository ~owner:"ocaml" ~name Repository.stargazer_count in
+  let repo name =
+    Query.repository ~owner:"ocaml" ~name Repository.stargazer_count
+  in
   let pp = pp_opt (fun ppf -> Format.fprintf ppf "%d") in
-  let both = O.Query.op (let+ a = repo "dune" and+ b = repo "nope" in (a, b)) in
+  let both =
+    O.Query.op
+      (let+ a = repo "dune" and+ b = repo "nope" in
+       (a, b))
+  in
   let body =
     {|{"data":{"repository_1":{"stargazerCount":1700},"repository_2":null},"errors":[{"type":"NOT_FOUND","path":["repository_2"],"message":"Could not resolve to a Repository with the name 'ocaml/nope'."}]}|}
   in
-  show (fun ppf (a, b) -> Format.fprintf ppf "%a, %a" pp a pp b) "two repositories, one missing" both body;
-  let caught = O.Query.op (let+ a = Selection.catch (repo "dune") and+ b = Selection.catch (repo "nope") in (a, b)) in
   show
-    (fun ppf (a, b) -> Format.fprintf ppf "%a,@ %a" (pp_result pp) a (pp_result pp) b)
+    (fun ppf (a, b) -> Format.fprintf ppf "%a, %a" pp a pp b)
+    "two repositories, one missing" both body;
+  let caught =
+    O.Query.op
+      (let+ a = Selection.catch (repo "dune")
+       and+ b = Selection.catch (repo "nope") in
+       (a, b))
+  in
+  show
+    (fun ppf (a, b) ->
+      Format.fprintf ppf "%a,@ %a" (pp_result pp) a (pp_result pp) b)
     "the same, each caught" caught body;
   show
     (fun ppf -> Format.fprintf ppf "%d")
-    "required, null" (O.Query.op (Selection.required (repo "dune"))) {|{"data":{"repository":null}}|}
+    "required, null"
+    (O.Query.op (Selection.required (repo "dune")))
+    {|{"data":{"repository":null}}|}
 
 (* Type conditions: __typename decides; unknown members and enum values. *)
 let () =
@@ -226,7 +315,10 @@ let () =
       ~pull_request:
         (let+ s = Pull_request.state and+ t = Pull_request.title in
          Printf.sprintf "pull request %S, %s" t
-           (match s with `MERGED -> "merged" | `OPEN | `CLOSED -> "not merged" | `Unknown s -> "unknown state " ^ s))
+           (match s with
+           | `MERGED -> "merged"
+           | `OPEN | `CLOSED -> "not merged"
+           | `Unknown s -> "unknown state " ^ s))
       ~other:(fun t -> "other: " ^ t)
       ()
   in
@@ -251,14 +343,18 @@ let () =
     O.Query.op
       (Query.node ~id:(Id.of_string "I_1")
          (let+ id = Node.id
-          and+ i = Node.on_issue (let+ c = Issue.created_at and+ n = Issue.number in (c, n))
+          and+ i =
+            Node.on_issue
+              (let+ c = Issue.created_at and+ n = Issue.number in
+               (c, n))
           and+ p = Node.on_pull_request Pull_request.number in
           (id, i, p)))
   in
   show
     (pp_opt (fun ppf (id, i, p) ->
          Format.fprintf ppf "%a, issue %a, pull request %a" Id.pp id
-           (pp_opt (fun ppf (c, n) -> Format.fprintf ppf "#%d of %a" n (Ptime.pp_rfc3339 ()) c))
+           (pp_opt (fun ppf (c, n) ->
+                Format.fprintf ppf "#%d of %a" n (Ptime.pp_rfc3339 ()) c))
            i
            (pp_opt (fun ppf -> Format.fprintf ppf "#%d"))
            p))
@@ -269,9 +365,19 @@ let () =
    Query.decode on a reply. *)
 let () =
   let ids = List.map Id.of_string [ "I_1"; "X_2"; "I_3" ] in
-  let q = Query.nodes ~ids (let+ t = Selection.typename and+ n = Node.on_issue Issue.number in (t, n)) in
+  let q =
+    Query.nodes ~ids
+      (let+ t = Selection.typename and+ n = Node.on_issue Issue.number in
+       (t, n))
+  in
   query "nodes(ids:)" q;
-  let pp = pp_list (pp_opt (fun ppf (t, n) -> Format.fprintf ppf "%s %a" t (pp_opt (fun ppf -> Format.fprintf ppf "#%d")) n)) in
+  let pp =
+    pp_list
+      (pp_opt (fun ppf (t, n) ->
+           Format.fprintf ppf "%s %a" t
+             (pp_opt (fun ppf -> Format.fprintf ppf "#%d"))
+             n))
+  in
   show pp "a null element, no error" (O.Query.op q)
     {|{"data":{"nodes":[{"__typename":"Issue","number":1},null,{"__typename":"PullRequest"}]}}|};
   show pp "a null element, its error" (O.Query.op q)
@@ -279,7 +385,11 @@ let () =
   let numbered =
     Query.repository ~owner:"ocaml" ~name:"dune"
       (Selection.list
-         (List.map (fun n -> Selection.catch (Repository.issue_or_pull_request ~number:n (Issue_or_pull_request.on_issue Issue.title)))
+         (List.map
+            (fun n ->
+              Selection.catch
+                (Repository.issue_or_pull_request ~number:n
+                   (Issue_or_pull_request.on_issue Issue.title)))
             [ 1; 2; 3 ]))
   in
   show
@@ -289,11 +399,17 @@ let () =
        "errors":[{"type":"NOT_FOUND","path":["repository","issueOrPullRequest_3"],"message":"Could not resolve to an issue or pull request with the number of 3."}]}|};
   print_endline "== Query.decode";
   let reply data errors = { S.Response.data = Some data; errors } in
-  let data = Jsont_bytesrw.decode_string Jsont.json {|{"viewer":{"login":"octocat"}}|} |> Result.get_ok in
+  let data =
+    Jsont_bytesrw.decode_string Jsont.json {|{"viewer":{"login":"octocat"}}|}
+    |> Result.get_ok
+  in
   (match Query.decode (Query.viewer User.login) (reply data []) with
   | Ok l -> Printf.printf "  ok: %s\n" l
   | Error e -> Format.printf "  error: %a@." S.Error.pp e);
-  match Query.decode (Query.viewer User.login) { S.Response.data = None; errors = [] } with
+  match
+    Query.decode (Query.viewer User.login)
+      { S.Response.data = None; errors = [] }
+  with
   | Ok _ -> print_endline "  ok?"
   | Error e -> Format.printf "  no data: %a@." S.Error.pp e
 
@@ -321,12 +437,21 @@ module Run = O.Make (Fake)
 
 let () =
   print_endline "== a mutation, run";
-  let star id = Mutation.add_star ~input:(Add_star_input.make ~starrable_id:(Id.of_string id) ()) Add_star_payload.client_mutation_id in
+  let star id =
+    Mutation.add_star
+      ~input:(Add_star_input.make ~starrable_id:(Id.of_string id) ())
+      Add_star_payload.client_mutation_id
+  in
   match
-    Run.mutation {|{"data":{"addStar_1":{"clientMutationId":null},"addStar_2":{"clientMutationId":"m"}}}|}
-      (let+ a = star "R_1" and+ b = star "R_1" in (a, b))
+    Run.mutation
+      {|{"data":{"addStar_1":{"clientMutationId":null},"addStar_2":{"clientMutationId":"m"}}}|}
+      (let+ a = star "R_1" and+ b = star "R_1" in
+       (a, b))
   with
-  | Ok (a, b) -> Printf.printf "  ok: %s, %s\n" (Option.value (Option.join a) ~default:"-") (Option.value (Option.join b) ~default:"-")
+  | Ok (a, b) ->
+      Printf.printf "  ok: %s, %s\n"
+        (Option.value (Option.join a) ~default:"-")
+        (Option.value (Option.join b) ~default:"-")
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
 
 (* The pages of a typed query, run: a runner answering by the [after]
@@ -338,14 +463,18 @@ module Pages = struct
 
   let variables =
     Jsont.Object.map Fun.id
-    |> Jsont.Object.mem "variables" (Jsont.Object.as_string_map Jsont.json) ~dec_absent:R.String_map.empty ~enc:Fun.id
+    |> Jsont.Object.mem "variables"
+         (Jsont.Object.as_string_map Jsont.json)
+         ~dec_absent:R.String_map.empty ~enc:Fun.id
     |> Jsont.Object.skip_unknown |> Jsont.Object.finish
 
   let run (answer : client) op =
     let r = R.to_http ~base_url:"https://x" ~auth:(R.Headers []) op in
     let after =
       match R.decode_json variables (Option.get r.body) with
-      | Ok m -> Option.bind (R.String_map.find_opt "after" m) (fun j -> Result.to_option (Jsont.Json.decode Jsont.string j))
+      | Ok m ->
+          Option.bind (R.String_map.find_opt "after" m) (fun j ->
+              Result.to_option (Jsont.Json.decode Jsont.string j))
       | Error _ -> None
     in
     Printf.printf "  request: after=%s\n" (Option.value after ~default:"-");
@@ -358,18 +487,26 @@ let () =
   print_endline "== the pages of a typed query, run";
   let open_issues after =
     Query.repository ~owner:"ocaml" ~name:"dune"
-      (Repository.issues ~first:2 ?after ~states:[ `OPEN ] (Connection.page issue))
+      (Repository.issues ~first:2 ?after ~states:[ `OPEN ]
+         (Connection.page issue))
     |> Connection.or_empty
   in
   let page nodes ~next =
-    Printf.sprintf {|{"data":{"repository":{"issues":{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%s}}}}}|}
-      (String.concat "," (List.map (fun (n, t) -> Printf.sprintf {|{"number":%d,"title":%S,"labels":{"nodes":[]}}|} n t) nodes))
+    Printf.sprintf
+      {|{"data":{"repository":{"issues":{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%s}}}}}|}
+      (String.concat ","
+         (List.map
+            (fun (n, t) ->
+              Printf.sprintf {|{"number":%d,"title":%S,"labels":{"nodes":[]}}|}
+                n t)
+            nodes))
       (next <> None)
       (match next with Some c -> Printf.sprintf "%S" c | None -> "null")
   in
   let answer = function
     | None -> page [ (1, "a"); (2, "b") ] ~next:(Some "Y3Vyc29yOjI=")
-    | Some "Y3Vyc29yOjI=" -> page [ (3, "c"); (4, "d") ] ~next:(Some "Y3Vyc29yOjQ=")
+    | Some "Y3Vyc29yOjI=" ->
+        page [ (3, "c"); (4, "d") ] ~next:(Some "Y3Vyc29yOjQ=")
     | Some "Y3Vyc29yOjQ=" -> page [ (5, "e") ] ~next:None
     | Some _ -> {|{"errors":[{"message":"bad cursor"}]}|}
   in
@@ -378,15 +515,24 @@ let () =
   | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   print_endline "== from a cursor";
-  (match Run_pages.fold_pages answer ~after:"Y3Vyc29yOjI=" open_issues titles [] with
+  (match
+     Run_pages.fold_pages answer ~after:"Y3Vyc29yOjI=" open_issues titles []
+   with
   | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   print_endline "== no such repository";
-  (match Run_pages.fold_pages (fun _ -> {|{"data":{"repository":null}}|}) open_issues titles [] with
+  (match
+     Run_pages.fold_pages
+       (fun _ -> {|{"data":{"repository":null}}|})
+       open_issues titles []
+   with
   | Ok l -> Printf.printf "  %d titles\n" (List.length l)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   print_endline "== a failure on the second page";
-  let failing = function Some _ -> {|{"errors":[{"message":"Something went wrong"}]}|} | None -> answer None in
+  let failing = function
+    | Some _ -> {|{"errors":[{"message":"Something went wrong"}]}|}
+    | None -> answer None
+  in
   match Run_pages.fold_pages failing open_issues titles [] with
   | Ok _ -> print_endline "  ok?"
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
@@ -400,11 +546,14 @@ module _ = struct
 
   let open_issues after =
     Query.repository ~owner:"ocaml" ~name:"dune"
-      (Repository.issues ~first:100 ?after ~states:[ `OPEN ] (Connection.page Issue.title))
+      (Repository.issues ~first:100 ?after ~states:[ `OPEN ]
+         (Connection.page Issue.title))
     |> Connection.or_empty
 
   let titles client =
-    Run.fold_pages client open_issues (fun acc l -> Runner.Io.return (acc @ l)) []
+    Run.fold_pages client open_issues
+      (fun acc l -> Runner.Io.return (acc @ l))
+      []
 end
 
 (* Pages that carry the query of the next one (Graphql_select.Page), run:
@@ -420,7 +569,9 @@ module Script = struct
   let request =
     Jsont.Object.map (fun q v -> (q, v))
     |> Jsont.Object.mem "query" Jsont.string ~enc:fst
-    |> Jsont.Object.mem "variables" (Jsont.Object.as_string_map Jsont.json) ~dec_absent:R.String_map.empty ~enc:snd
+    |> Jsont.Object.mem "variables"
+         (Jsont.Object.as_string_map Jsont.json)
+         ~dec_absent:R.String_map.empty ~enc:snd
     |> Jsont.Object.skip_unknown |> Jsont.Object.finish
 
   let run (c : client) op =
@@ -428,13 +579,19 @@ module Script = struct
     (match R.decode_json request (Option.get r.body) with
     | Ok _ when c.quiet -> print_endline "  (a request)"
     | Ok (query, variables) ->
-        print_request "request" { S.Request.query; variables = R.String_map.bindings variables; operation_name = None }
+        print_request "request"
+          {
+            S.Request.query;
+            variables = R.String_map.bindings variables;
+            operation_name = None;
+          }
     | Error e -> Printf.printf "  not a request: %s\n" e);
     match c.answers with
     | a :: l ->
         c.answers <- l;
         R.of_http op ~status:200 a
-    | [] -> R.of_http op ~status:200 {|{"errors":[{"message":"no answer left"}]}|}
+    | [] ->
+        R.of_http op ~status:200 {|{"errors":[{"message":"no answer left"}]}|}
 end
 
 module Run_script = O.Make (Script)
@@ -448,7 +605,9 @@ let issue_page issues ~next =
   Printf.sprintf {|{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%S}}|}
     (String.concat ","
        (List.map
-          (fun (n, labels, next) -> Printf.sprintf {|{"number":%d,"id":"I_%d","labels":%s}|} n n (labels_json labels ~next))
+          (fun (n, labels, next) ->
+            Printf.sprintf {|{"number":%d,"id":"I_%d","labels":%s}|} n n
+              (labels_json labels ~next))
           issues))
     (fst next) (snd next)
 
@@ -459,27 +618,35 @@ let issues =
     (let+ id = Repository.id
      and+ issues =
        Repository.issues_paged ~first:2
-         (let+ number = Issue.number and+ labels = Issue.labels_paged ~first:2 Label.name in
+         (let+ number = Issue.number
+          and+ labels = Issue.labels_paged ~first:2 Label.name in
           (number, labels))
      in
      (id, issues))
 
 let first_issues =
   Printf.sprintf {|{"data":{"repository":{"id":"R_1","issues":%s}}}|}
-    (issue_page [ (1, [ "a"; "b" ], (true, "L2")); (2, [ "c" ], (false, "L1")) ] ~next:(true, "C2"))
+    (issue_page
+       [ (1, [ "a"; "b" ], (true, "L2")); (2, [ "c" ], (false, "L1")) ]
+       ~next:(true, "C2"))
 
 let () =
-  print_endline "==== pages under objects: the issues of a repository, and the labels of each";
+  print_endline
+    "==== pages under objects: the issues of a repository, and the labels of \
+     each";
   let client =
     Script.client
       [
         first_issues;
-        Printf.sprintf {|{"data":{"node":{"__typename":"Repository","id":"R_1","issues":%s}}}|}
+        Printf.sprintf
+          {|{"data":{"node":{"__typename":"Repository","id":"R_1","issues":%s}}}|}
           (issue_page [ (3, [ "d" ], (true, "L1")) ] ~next:(false, "C3"));
-        Printf.sprintf {|{"data":{"node":{"__typename":"Issue","id":"I_1","labels":%s}}}|}
+        Printf.sprintf
+          {|{"data":{"node":{"__typename":"Issue","id":"I_1","labels":%s}}}|}
           (labels_json [ "e" ] ~next:(false, "L3"));
         (* The cursor that it was asked with: the last page. *)
-        Printf.sprintf {|{"data":{"node":{"__typename":"Issue","id":"I_3","labels":%s}}}|}
+        Printf.sprintf
+          {|{"data":{"node":{"__typename":"Issue","id":"I_3","labels":%s}}}|}
           (labels_json [ "f" ] ~next:(true, "L1"));
       ]
   in
@@ -494,7 +661,8 @@ let () =
           List.iter
             (fun (n, labels) ->
               match Run_script.drain client labels with
-              | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
+              | Ok names ->
+                  Printf.printf "  #%d: %s\n" n (String.concat ", " names)
               | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
             l;
           Printf.printf "  %d answers left\n" (List.length client.answers))
@@ -520,12 +688,14 @@ let () =
   vanished "the parent is null" {|{"data":{"node":null}}|};
   vanished "the parent is null, with an error"
     {|{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"message":"Could not resolve to a node with the global id of 'R_1'"}]}|};
-  vanished "the parent is of another type" {|{"data":{"node":{"__typename":"Issue"}}}|}
+  vanished "the parent is of another type"
+    {|{"data":{"node":{"__typename":"Issue"}}}|}
 
 let () =
   print_endline "==== pages under Query";
   let names =
-    Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY (Search_result_item.on_repository Repository.name)
+    Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY
+      (Search_result_item.on_repository Repository.name)
   in
   let client =
     Script.client
@@ -538,7 +708,10 @@ let () =
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok page -> (
       match Run_script.drain client page with
-      | Ok l -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"(not a repository)") l))
+      | Ok l ->
+          Printf.printf "  %s\n"
+            (String.concat ", "
+               (List.map (Option.value ~default:"(not a repository)") l))
       | Error e -> Format.printf "  error: %a@." O.pp_failure e)
 
 (* The examples of Graphql_select.Page and of drain, in the interfaces,
@@ -551,17 +724,23 @@ module _ = struct
   let issues_and_labels =
     Query.repository ~owner:"ocaml" ~name:"dune"
       (Repository.issues_paged ~first:50
-         (let+ title = Issue.title and+ labels = Issue.labels_paged ~first:10 Label.name in
+         (let+ title = Issue.title
+          and+ labels = Issue.labels_paged ~first:10 Label.name in
           (title, labels)))
 
-  let label_names client (labels : string Graphql_select.Page.t) = Run.drain client labels
+  let label_names client (labels : string Graphql_select.Page.t) =
+    Run.drain client labels
 
   module Runner = Script
 
   let all_labels client (issues : (int * string Graphql_select.Page.t) list) =
-    Runner.Io.map (List.combine (List.map fst issues)) (Run.drain_all client (List.map snd issues))
+    Runner.Io.map
+      (List.combine (List.map fst issues))
+      (Run.drain_all client (List.map snd issues))
 
-  let some_titles = Issue.lookup Issue.title [ Id.of_string "I_kwDOAvmw1s5abc"; Id.of_string "I_kwDOAvmw1s5def" ]
+  let some_titles =
+    Issue.lookup Issue.title
+      [ Id.of_string "I_kwDOAvmw1s5abc"; Id.of_string "I_kwDOAvmw1s5def" ]
 
   module Fetch = O.Fetch
 
@@ -572,7 +751,10 @@ module _ = struct
     Run.fetch client
       Fetch.(
         let* issues = fetch q in
-        map_p (fun (id, _) -> fetch_node comments id) (List.filter is_bug issues))
+        map_p
+          (fun (id, _) -> fetch_node comments id)
+          (List.filter is_bug issues))
+
   let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
 end
 
@@ -586,12 +768,19 @@ let repo name =
      (issue, pr))
 
 let () =
-  let request, decode = S.Query.prepare_batch (List.map (fun n -> Selection.required (repo n)) [ "dune"; "dune"; "opam" ]) in
+  let request, decode =
+    S.Query.prepare_batch
+      (List.map
+         (fun n -> Selection.required (repo n))
+         [ "dune"; "dune"; "opam" ])
+  in
   print_request "a batch of three queries, two of them the same" request;
   let ok = {|{"issue":{"title":"I"},"pullRequest":{"title":"P"}}|} in
   let show title body =
     Printf.printf "== %s\n" title;
-    match Jsont_bytesrw.decode_string (S.Response.reply_jsont Jsont.json) body with
+    match
+      Jsont_bytesrw.decode_string (S.Response.reply_jsont Jsont.json) body
+    with
     | Error e -> Printf.printf "  not a response: %s\n" e
     | Ok reply -> (
         match decode reply with
@@ -599,11 +788,17 @@ let () =
         | Ok l ->
             List.iteri
               (fun i -> function
-                | Ok (issue, pr) -> Printf.printf "  query %d: %s, %s\n" i issue (Option.value pr ~default:"no pull request")
-                | Error e -> Format.printf "  query %d: Error (%a)@." i S.Error.pp e)
+                | Ok (issue, pr) ->
+                    Printf.printf "  query %d: %s, %s\n" i issue
+                      (Option.value pr ~default:"no pull request")
+                | Error e ->
+                    Format.printf "  query %d: Error (%a)@." i S.Error.pp e)
               l)
   in
-  show "each its own" (Printf.sprintf {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s}}|} ok ok ok);
+  show "each its own"
+    (Printf.sprintf
+       {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s}}|} ok
+       ok ok);
   (* The first query fails at its issue, and the error of its pull request,
      which the failure stops it from reading, goes with it: the others
      stand. *)
@@ -619,17 +814,22 @@ let () =
           "errors":[{"message":"odd","path":["repository_2","issue","title"]}]}|}
        ok ok ok);
   show "an error of none of them"
-    (Printf.sprintf {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s},"errors":[{"message":"odd"}]}|} ok
-       ok ok);
-  show "no data" {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|}
+    (Printf.sprintf
+       {|{"data":{"repository_1":%s,"repository_2":%s,"repository_3":%s},"errors":[{"message":"odd"}]}|}
+       ok ok ok);
+  show "no data"
+    {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|}
 
 (* drain_all: the next pages of many connections, a request per round. *)
 let three_issues labels =
   Printf.sprintf {|{"data":{"repository":{"id":"R_1","issues":%s}}}|}
-    (issue_page (List.mapi (fun i (l, next) -> (i + 1, l, next)) labels) ~next:(false, "C1"))
+    (issue_page
+       (List.mapi (fun i (l, next) -> (i + 1, l, next)) labels)
+       ~next:(false, "C1"))
 
 let label_page id names ~next =
-  Printf.sprintf {|{"__typename":"Issue","id":%S,"labels":%s}|} id (labels_json names ~next)
+  Printf.sprintf {|{"__typename":"Issue","id":%S,"labels":%s}|} id
+    (labels_json names ~next)
 
 let drain_all ?quiet ?batch title answers =
   Printf.printf "==== %s\n" title;
@@ -639,7 +839,9 @@ let drain_all ?quiet ?batch title answers =
   | Ok None -> print_endline "  no repository"
   | Ok (Some (_, issues)) ->
       let numbers = List.map fst issues.items in
-      let results = Run_script.drain_all ?batch client (List.map snd issues.items) in
+      let results =
+        Run_script.drain_all ?batch client (List.map snd issues.items)
+      in
       List.iter2
         (fun n -> function
           | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
@@ -650,23 +852,37 @@ let drain_all ?quiet ?batch title answers =
 let () =
   drain_all "draining the labels of three issues"
     [
-      three_issues [ ([ "a"; "b" ], (true, "L2")); ([ "c" ], (true, "M1")); ([ "d" ], (false, "N1")) ];
+      three_issues
+        [
+          ([ "a"; "b" ], (true, "L2"));
+          ([ "c" ], (true, "M1"));
+          ([ "d" ], (false, "N1"));
+        ];
       Printf.sprintf {|{"data":{"node_1":%s,"node_2":%s}}|}
         (label_page "I_1" [ "e" ] ~next:(true, "L3"))
         (label_page "I_2" [ "f" ] ~next:(false, "M2"));
-      Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_1" [ "g" ] ~next:(false, "L4"));
+      Printf.sprintf {|{"data":{"node":%s}}|}
+        (label_page "I_1" [ "g" ] ~next:(false, "L4"));
     ];
   (* Two to a request: the first request is rejected, and its halves are
      sent again, one of which names a parent that has gone. *)
   drain_all ~quiet:true ~batch:2 "a rejected request, split"
     [
-      three_issues [ ([ "a" ], (true, "L1")); ([ "b" ], (true, "M1")); ([ "c" ], (true, "N1")) ];
+      three_issues
+        [
+          ([ "a" ], (true, "L1"));
+          ([ "b" ], (true, "M1"));
+          ([ "c" ], (true, "N1"));
+        ];
       {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
       {|{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"message":"Could not resolve to a node with the global id of 'I_1'"}]}|};
-      Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_2" [ "e" ] ~next:(false, "M2"));
-      Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_3" [ "f" ] ~next:(false, "N2"));
+      Printf.sprintf {|{"data":{"node":%s}}|}
+        (label_page "I_2" [ "e" ] ~next:(false, "M2"));
+      Printf.sprintf {|{"data":{"node":%s}}|}
+        (label_page "I_3" [ "f" ] ~next:(false, "N2"));
     ];
-  drain_all ~quiet:true "nothing to drain" [ three_issues [ ([ "a" ], (false, "L1")) ] ]
+  drain_all ~quiet:true "nothing to drain"
+    [ three_issues [ ([ "a" ], (false, "L1")) ] ]
 
 (* lookup: objects by their IDs, in chunks of [batch]. *)
 let lookup ?quiet ?batch title ids answers =
@@ -677,19 +893,22 @@ let lookup ?quiet ?batch title ids answers =
     (fun id -> function
       | Ok (Some t) -> Printf.printf "  %s: %s\n" (Id.to_string id) t
       | Ok None -> Printf.printf "  %s: none\n" (Id.to_string id)
-      | Error e -> Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
+      | Error e ->
+          Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
     ids
     (Run_script.lookup ?batch client (Issue.lookup Issue.title) ids);
   Printf.printf "  %d answers left\n" (List.length client.answers)
 
 let () =
-  lookup ~batch:2 "four IDs, one of them twice, two to a request" [ "I_1"; "I_2"; "I_1"; "I_3"; "I_4" ]
+  lookup ~batch:2 "four IDs, one of them twice, two to a request"
+    [ "I_1"; "I_2"; "I_1"; "I_3"; "I_4" ]
     [
       {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},null]},
          "errors":[{"type":"NOT_FOUND","path":["nodes",1],"message":"Could not resolve to a node with the global id of 'I_2'"}]}|};
       {|{"data":{"nodes":[{"__typename":"PullRequest"},null]}}|};
     ];
-  lookup ~quiet:true ~batch:3 "a rejected request, split" [ "I_1"; "I_2"; "I_3" ]
+  lookup ~quiet:true ~batch:3 "a rejected request, split"
+    [ "I_1"; "I_2"; "I_3" ]
     [
       {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
       {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|};
@@ -697,7 +916,8 @@ let () =
       {|{"data":{"nodes":[{"__typename":"Issue","title":"B"}]}}|};
       {|{"data":{"nodes":[{"__typename":"Issue","title":"C"}]}}|};
     ];
-  lookup ~quiet:true "fewer values than IDs" [ "I_1"; "I_2" ] [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ];
+  lookup ~quiet:true "fewer values than IDs" [ "I_1"; "I_2" ]
+    [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ];
   lookup ~quiet:true "no IDs" [] []
 
 (* Directives of the operation (Graphql_select.Field.directive), such as
@@ -706,7 +926,10 @@ let () =
    the queries of the next pages, under the root and under an object. *)
 let in_context ?country ?owner q =
   S.Field.directive "inContext"
-    [ S.Field.opt "country" "CountryCode" Jsont.string country; S.Field.opt "owner" "String" Jsont.string owner ]
+    [
+      S.Field.opt "country" "CountryCode" Jsont.string country;
+      S.Field.opt "owner" "String" Jsont.string owner;
+    ]
     q
 
 let cached q = S.Field.directive "cached" [] q
@@ -714,25 +937,38 @@ let cached q = S.Field.directive "cached" [] q
 let () =
   let login = Query.viewer User.login in
   query "a directive of the operation" (in_context ~country:"FR" login);
-  print_request "compact" (Query.request ~compact:true (cached (in_context ~country:"FR" login)));
+  print_request "compact"
+    (Query.request ~compact:true (cached (in_context ~country:"FR" login)));
   query "an argument named as a field's"
-    (in_context ~owner:"someone" (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name));
+    (in_context ~owner:"someone"
+       (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name));
   query "the same directive in two queries: once"
-    (let+ a = in_context ~country:"FR" login and+ b = cached (in_context ~country:"FR" (Query.viewer User.name)) in
+    (let+ a = in_context ~country:"FR" login
+     and+ b = cached (in_context ~country:"FR" (Query.viewer User.name)) in
      (a, b));
-  (match Query.request (let+ a = in_context ~country:"FR" login and+ b = in_context ~country:"DE" login in (a, b)) with
+  (match
+     Query.request
+       (let+ a = in_context ~country:"FR" login
+        and+ b = in_context ~country:"DE" login in
+        (a, b))
+   with
   | _ -> print_endline "== the same directive with other arguments\n  printed?!"
-  | exception Invalid_argument m -> Printf.printf "== the same directive with other arguments\n  Invalid_argument: %s\n" m);
+  | exception Invalid_argument m ->
+      Printf.printf
+        "== the same directive with other arguments\n  Invalid_argument: %s\n" m);
   mutation "on a mutation"
     (S.Field.directive "inContext"
        [ S.Field.arg "country" "CountryCode" Jsont.string "FR" ]
-       (Mutation.add_star ~input:(Add_star_input.make ~starrable_id:(Id.of_string "R_1") ()) Add_star_payload.client_mutation_id))
+       (Mutation.add_star
+          ~input:(Add_star_input.make ~starrable_id:(Id.of_string "R_1") ())
+          Add_star_payload.client_mutation_id))
 
 let () =
   print_endline "==== the next pages keep the directive: under Query";
   let names =
     in_context ~country:"FR"
-      (Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY (Search_result_item.on_repository Repository.name))
+      (Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY
+         (Search_result_item.on_repository Repository.name))
   in
   let client =
     Script.client
@@ -745,16 +981,20 @@ let () =
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok page -> (
       match Run_script.drain client page with
-      | Ok l -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"-") l))
+      | Ok l ->
+          Printf.printf "  %s\n"
+            (String.concat ", " (List.map (Option.value ~default:"-") l))
       | Error e -> Format.printf "  error: %a@." O.pp_failure e)
 
 let () =
-  print_endline "==== the next pages keep the directive: under an object, and in a batch";
+  print_endline
+    "==== the next pages keep the directive: under an object, and in a batch";
   let client =
     Script.client
       [
         first_issues;
-        Printf.sprintf {|{"data":{"node":{"__typename":"Repository","id":"R_1","issues":%s}}}|}
+        Printf.sprintf
+          {|{"data":{"node":{"__typename":"Repository","id":"R_1","issues":%s}}}|}
           (issue_page [ (3, [ "d" ], (true, "L4")) ] ~next:(false, "C3"));
         Printf.sprintf
           {|{"data":{"node_1":{"__typename":"Issue","id":"I_1","labels":%s},"node_2":{"__typename":"Issue","id":"I_3","labels":%s}}}|}
@@ -772,7 +1012,8 @@ let () =
           let labels = Run_script.drain_all client (List.map snd l) in
           List.iter2
             (fun (n, _) -> function
-              | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
+              | Ok names ->
+                  Printf.printf "  #%d: %s\n" n (String.concat ", " names)
               | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
             l labels;
           Printf.printf "  %d answers left\n" (List.length client.answers))
@@ -783,45 +1024,73 @@ let () =
 let () =
   print_endline "==== drain_all: a request for each set of directives";
   let search ?country () =
-    let q = Query.search_paged ~first:1 ~query:"language:ocaml" ~type_:`REPOSITORY (Search_result_item.on_repository Repository.name) in
+    let q =
+      Query.search_paged ~first:1 ~query:"language:ocaml" ~type_:`REPOSITORY
+        (Search_result_item.on_repository Repository.name)
+    in
     match country with Some c -> in_context ~country:c q | None -> q
   in
   let page name ~next =
-    Printf.sprintf {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":%S}],"pageInfo":{"hasNextPage":%b,"endCursor":"S2"}}}}|}
+    Printf.sprintf
+      {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":%S}],"pageInfo":{"hasNextPage":%b,"endCursor":"S2"}}}}|}
       name next
   in
   let client =
     Script.client ~quiet:true
-      [ page "fr" ~next:true; page "de" ~next:true; page "plain" ~next:true; page "plain 2" ~next:false ]
+      [
+        page "fr" ~next:true;
+        page "de" ~next:true;
+        page "plain" ~next:true;
+        page "plain 2" ~next:false;
+      ]
   in
-  let first q = match Run_script.query client q with Ok p -> p | Error _ -> failwith "first page" in
+  let first q =
+    match Run_script.query client q with
+    | Ok p -> p
+    | Error _ -> failwith "first page"
+  in
   let fr = first (search ~country:"FR" ()) in
   let de = first (search ~country:"DE" ()) in
   let plain = first (search ()) in
   let pages = [ fr; de; plain ] in
   (* The next pages' requests, printed: the plain one first, then by
      country. *)
-  client.answers <- [ page "plain 2" ~next:false; page "de 2" ~next:false; page "fr 2" ~next:false ];
+  client.answers <-
+    [
+      page "plain 2" ~next:false;
+      page "de 2" ~next:false;
+      page "fr 2" ~next:false;
+    ];
   let results = Run_script.drain_all { client with quiet = false } pages in
   List.iter
     (function
-      | Ok names -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"-") names))
+      | Ok names ->
+          Printf.printf "  %s\n"
+            (String.concat ", " (List.map (Option.value ~default:"-") names))
       | Error e -> Format.printf "  error: %a@." O.pp_failure e)
     results;
-  (match S.Query.prepare_batch (List.map (fun (p : _ S.Page.t) -> Option.get p.next) pages) with
+  match
+    S.Query.prepare_batch
+      (List.map (fun (p : _ S.Page.t) -> Option.get p.next) pages)
+  with
   | _ -> print_endline "  a mixed batch: built?!"
-  | exception Invalid_argument m -> Printf.printf "  a mixed batch: Invalid_argument: %s\n" m)
+  | exception Invalid_argument m ->
+      Printf.printf "  a mixed batch: Invalid_argument: %s\n" m
 
 (* A type condition on an interface under another one: Node.on_starrable
    selects the fields of Starrable on the nodes that implement it, a
    repository, and gives None for an issue. *)
 let () =
-  let stars = Query.node ~id:(Id.of_string "R_1") (Node.on_starrable Starrable.stargazer_count) in
+  let stars =
+    Query.node ~id:(Id.of_string "R_1")
+      (Node.on_starrable Starrable.stargazer_count)
+  in
   query "a type condition on an interface" stars;
   let pp = pp_opt (pp_opt Format.pp_print_int) in
   show pp "  on a repository" (O.Query.op stars)
     {|{"data":{"node":{"__typename":"Repository","stargazerCount":3}}}|};
-  show pp "  on an issue" (O.Query.op stars) {|{"data":{"node":{"__typename":"Issue"}}}|}
+  show pp "  on an issue" (O.Query.op stars)
+    {|{"data":{"node":{"__typename":"Issue"}}}|}
 
 (* Fetch: rounds. The first round reads a repository's issues; the second
    looks up the title of each, one of them twice, with a lookup made once
@@ -835,13 +1104,15 @@ let fetch_rounds client =
       let* issues =
         fetch
           (Query.repository ~owner:"ocaml" ~name:"dune"
-             (Repository.issues ~first:3 (Connection.nodes (let+ id = Issue.id and+ number = Issue.number in (id, number)))))
+             (Repository.issues ~first:3
+                (Connection.nodes
+                   (let+ id = Issue.id and+ number = Issue.number in
+                    (id, number)))))
       in
       let ids = List.map fst (Option.value issues ~default:[]) in
-      let* titles =
-        map_p (fun id -> fetch_node titles id) ids
-        and* again = fetch_node (Issue.lookup Issue.title) (List.hd ids)
-        and* login = fetch (Query.viewer User.login) in
+      let* titles = map_p (fun id -> fetch_node titles id) ids
+      and* again = fetch_node (Issue.lookup Issue.title) (List.hd ids)
+      and* login = fetch (Query.viewer User.login) in
       return (titles, again, login))
 
 let () =
@@ -857,7 +1128,9 @@ let () =
   | Ok (titles, again, login) ->
       Printf.printf "  titles %s; again %s; viewer %s; %d answers left\n"
         (String.concat ", " (List.map (Option.value ~default:"-") titles))
-        (Option.value again ~default:"-") login (List.length client.answers)
+        (Option.value again ~default:"-")
+        login
+        (List.length client.answers)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
 
 (* Failures: an ID that names nothing fails the computation, unless catch
@@ -872,17 +1145,27 @@ let () =
   in
   let ids = [ Id.of_string "I_1"; Id.of_string "I_9" ] in
   let show = function
-    | Ok l -> String.concat ", " (List.map (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error") l)
+    | Ok l ->
+        String.concat ", "
+          (List.map
+             (function
+               | Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
+             l)
     | Error e -> Format.asprintf "error: %a" O.pp_failure e
   in
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  without catch: %s\n"
-    (match Run_script.fetch client O.Fetch.(map_p (fun id -> fetch_node titles id) ids) with
+    (match
+       Run_script.fetch client
+         O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
+     with
     | Ok l -> String.concat ", " (List.map (Option.value ~default:"none") l)
     | Error e -> Format.asprintf "error: %a" O.pp_failure e);
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  with catch: %s\n"
-    (show (Run_script.fetch client O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) ids)))
+    (show
+       (Run_script.fetch client
+          O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) ids)))
 
 (* A rejected request is split: each fetch then has its own answer. *)
 let () =
@@ -899,13 +1182,21 @@ let () =
     Run_script.fetch client
       O.Fetch.(
         let* login = catch (fetch (Query.viewer User.login))
-        and* name = catch (fetch (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name)) in
+        and* name =
+          catch
+            (fetch
+               (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name))
+        in
         return (login, name))
   in
   match r with
   | Ok (login, name) ->
-      let show f = function Ok v -> f v | Error e -> Format.asprintf "error: %a" O.pp_failure e in
-      Printf.printf "  viewer: %s\n  repository: %s\n" (show Fun.id login) (show (Option.value ~default:"-") name)
+      let show f = function
+        | Ok v -> f v
+        | Error e -> Format.asprintf "error: %a" O.pp_failure e
+      in
+      Printf.printf "  viewer: %s\n  repository: %s\n" (show Fun.id login)
+        (show (Option.value ~default:"-") name)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
 
 (* Directives of the operation: a fetch in a country's context and one
@@ -914,12 +1205,16 @@ let () =
   print_endline "==== Fetch: other directives, other requests";
   let client =
     Script.client
-      [ {|{"data":{"viewer":{"login":"octocat"}}}|}; {|{"data":{"viewer":{"name":"Octo"}}}|} ]
+      [
+        {|{"data":{"viewer":{"login":"octocat"}}}|};
+        {|{"data":{"viewer":{"name":"Octo"}}}|};
+      ]
   in
   match
     Run_script.fetch client
       O.Fetch.(
-        let* a = fetch (Query.viewer User.login) and* b = fetch (in_context ~country:"FR" (Query.viewer User.name)) in
+        let* a = fetch (Query.viewer User.login)
+        and* b = fetch (in_context ~country:"FR" (Query.viewer User.name)) in
         return (a, b))
   with
   | Ok (a, b) -> Printf.printf "  %s, %s\n" a (Option.value b ~default:"-")
@@ -930,13 +1225,20 @@ let () =
   print_endline "==== Fetch: lookups of two selections";
   let client =
     Script.client
-      [ {|{"data":{"nodes_1":[{"__typename":"Issue","title":"A"}],"nodes_2":[{"__typename":"Issue","number":1}]}}|} ]
+      [
+        {|{"data":{"nodes_1":[{"__typename":"Issue","title":"A"}],"nodes_2":[{"__typename":"Issue","number":1}]}}|};
+      ]
   in
   let id = Id.of_string "I_1" in
   match
-    Run_script.fetch client O.Fetch.(both (fetch_node titles id) (fetch_node (Issue.lookup Issue.number) id))
+    Run_script.fetch client
+      O.Fetch.(
+        both (fetch_node titles id) (fetch_node (Issue.lookup Issue.number) id))
   with
-  | Ok (t, n) -> Printf.printf "  %s, #%d\n" (Option.value t ~default:"-") (Option.value n ~default:0)
+  | Ok (t, n) ->
+      Printf.printf "  %s, #%d\n"
+        (Option.value t ~default:"-")
+        (Option.value n ~default:0)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
 
 (* map_p over computations of two steps each: two rounds, two requests,
@@ -952,11 +1254,19 @@ let () =
   in
   let step name =
     O.Fetch.(
-      let* id = fetch (Query.repository ~owner:"ocaml" ~name (Repository.issue ~number:1 Issue.id)) in
-      match Option.join id with Some id -> fetch_node titles id | None -> return None)
+      let* id =
+        fetch
+          (Query.repository ~owner:"ocaml" ~name
+             (Repository.issue ~number:1 Issue.id))
+      in
+      match Option.join id with
+      | Some id -> fetch_node titles id
+      | None -> return None)
   in
   (match Run_script.fetch client (O.Fetch.map_p step [ "dune"; "opam" ]) with
-  | Ok l -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"-") l))
+  | Ok l ->
+      Printf.printf "  %s\n"
+        (String.concat ", " (List.map (Option.value ~default:"-") l))
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   Printf.printf "  %d answers left\n" (List.length client.answers);
   (* A lone fetch: the document of Query.request. *)
@@ -970,11 +1280,17 @@ let () =
   let client =
     Script.client
       [
-        three_issues [ ([ "a"; "b" ], (true, "L2")); ([ "c" ], (true, "M1")); ([ "d" ], (false, "N1")) ];
+        three_issues
+          [
+            ([ "a"; "b" ], (true, "L2"));
+            ([ "c" ], (true, "M1"));
+            ([ "d" ], (false, "N1"));
+          ];
         Printf.sprintf {|{"data":{"node_1":%s,"node_2":%s}}|}
           (label_page "I_1" [ "e" ] ~next:(true, "L3"))
           (label_page "I_2" [ "f" ] ~next:(false, "M2"));
-        Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_1" [ "g" ] ~next:(false, "L4"));
+        Printf.sprintf {|{"data":{"node":%s}}|}
+          (label_page "I_1" [ "g" ] ~next:(false, "L4"));
       ]
   in
   match
@@ -984,7 +1300,9 @@ let () =
         match r with
         | None -> return []
         | Some (_, issues) ->
-            map_p (fun (n, labels) -> map (fun l -> (n, l)) (catch (drain labels))) issues.items)
+            map_p
+              (fun (n, labels) -> map (fun l -> (n, l)) (catch (drain labels)))
+              issues.items)
   with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok l ->
@@ -1002,13 +1320,17 @@ let fetch_lookups ?ids title id_list answers =
   Printf.printf "==== Fetch: %s\n" title;
   let client = Script.client ~quiet:true answers in
   let id_list = List.map Id.of_string id_list in
-  (match Run_script.fetch ?ids client O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) id_list) with
+  (match
+     Run_script.fetch ?ids client
+       O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) id_list)
+   with
   | Ok l ->
       List.iter2
         (fun id -> function
           | Ok (Some t) -> Printf.printf "  %s: %s\n" (Id.to_string id) t
           | Ok None -> Printf.printf "  %s: none\n" (Id.to_string id)
-          | Error e -> Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
+          | Error e ->
+              Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
         id_list l
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   Printf.printf "  %d answers left\n" (List.length client.answers)
@@ -1022,17 +1344,20 @@ let () =
       {|{"data":{"nodes":[{"__typename":"Issue","title":"B"}]}}|};
       {|{"data":{"nodes":[{"__typename":"Issue","title":"C"}]}}|};
     ];
-  fetch_lookups "fewer values than IDs" [ "I_1"; "I_2" ] [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ]
+  fetch_lookups "fewer values than IDs" [ "I_1"; "I_2" ]
+    [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ]
 
 (* Cost: the rules on the examples of the APIs' documentation, and on
    Shopify's costs as its proxy reported them. Fields of any name, built
    with Field: [conn] has a page size, the others none. *)
-let leaf name = S.Selection.map ignore (S.Field.scalar name "String" S.Field.named Jsont.json)
+let leaf name =
+  S.Selection.map ignore (S.Field.scalar name "String" S.Field.named Jsont.json)
 
 let obj ?first ?(typ = "Thing") name subs =
   S.Selection.map ignore
     (S.Field.obj
-       ?args:(Option.map (fun n -> [ S.Field.arg "first" "Int" Jsont.int n ]) first)
+       ?args:
+         (Option.map (fun n -> [ S.Field.arg "first" "Int" Jsont.int n ]) first)
        name typ S.Field.named (S.Selection.list subs))
 
 let edges l = obj "edges" [ obj "node" l ]
@@ -1042,13 +1367,28 @@ let () =
   print_endline "==== Cost";
   let cost title rule q expected =
     let n = S.Cost.estimate rule q in
-    Printf.printf "  %s: %d%s\n" title n (if n = expected then "" else Printf.sprintf " (expected %d)" expected)
+    Printf.printf "  %s: %d%s\n" title n
+      (if n = expected then "" else Printf.sprintf " (expected %d)" expected)
   in
-  let github = S.Cost.github () and shopify = S.Cost.shopify () and linear = S.Cost.linear () in
+  let github = S.Cost.github ()
+  and shopify = S.Cost.shopify ()
+  and linear = S.Cost.linear () in
   (* GitHub's "Calculating nodes in a call". *)
   cost "GitHub, simple" github
     (obj "viewer"
-       [ obj ~first:50 "repositories" [ edges [ leaf "name"; obj ~first:10 "issues" [ leaf "totalCount"; edges [ leaf "title"; leaf "bodyHTML" ] ] ] ] ])
+       [
+         obj ~first:50 "repositories"
+           [
+             edges
+               [
+                 leaf "name";
+                 obj ~first:10 "issues"
+                   [
+                     leaf "totalCount"; edges [ leaf "title"; leaf "bodyHTML" ];
+                   ];
+               ];
+           ];
+       ])
     550;
   let comments = obj ~first:10 "comments" [ edges [ leaf "bodyHTML" ] ] in
   cost "GitHub, complex" github
@@ -1059,33 +1399,64 @@ let () =
              edges
                [
                  leaf "name";
-                 obj ~first:20 "pullRequests" [ edges [ leaf "title"; comments ] ];
-                 obj ~first:20 "issues" [ leaf "totalCount"; edges [ leaf "title"; leaf "bodyHTML"; comments ] ];
+                 obj ~first:20 "pullRequests"
+                   [ edges [ leaf "title"; comments ] ];
+                 obj ~first:20 "issues"
+                   [
+                     leaf "totalCount";
+                     edges [ leaf "title"; leaf "bodyHTML"; comments ];
+                   ];
                ];
            ];
          obj ~first:10 "followers" [ edges [ leaf "login" ] ];
        ])
     22_060;
   (* Linear's "Understanding query complexity". *)
-  let issues ?first () = obj ?first ~typ:"IssueConnection" "createdIssues" [ nodes [ leaf "id"; leaf "title"; leaf "createdAt" ] ] in
+  let issues ?first () =
+    obj ?first ~typ:"IssueConnection" "createdIssues"
+      [ nodes [ leaf "id"; leaf "title"; leaf "createdAt" ] ]
+  in
   cost "Linear, a user's id" linear (obj "user" [ leaf "id" ]) 2;
   cost "Linear, 50 issues by default" linear (obj "user" [ issues () ]) 66;
   cost "Linear, 10 issues" linear (obj "user" [ issues ~first:10 () ]) 14;
   (* Shopify's Admin API, by its proxy. *)
-  let products ?(n = 10) l = obj ~first:n "products" [ nodes (leaf "title" :: l) ] in
+  let products ?(n = 10) l =
+    obj ~first:n "products" [ nodes (leaf "title" :: l) ]
+  in
   cost "Shopify, a shop" shopify (obj "shop" [ leaf "name" ]) 1;
   cost "Shopify, 1 product" shopify (products ~n:1 []) 3;
   cost "Shopify, 10 products" shopify (products []) 6;
   cost "Shopify, 149 products" shopify (products ~n:149 []) 12;
-  cost "Shopify, 250 products, two objects each" shopify (products ~n:250 [ obj "featuredMedia" [ leaf "id" ]; obj "seo" [ leaf "title" ] ]) 35;
-  cost "Shopify, by edges" shopify (obj ~first:10 "products" [ edges [ leaf "title" ] ]) 6;
-  cost "Shopify, with pageInfo" shopify (obj ~first:10 "products" [ nodes [ leaf "title" ]; obj "pageInfo" [ leaf "hasNextPage" ] ]) 6;
-  cost "Shopify, nested" shopify (products [ obj ~first:5 "variants" [ nodes [ leaf "title" ] ] ]) 26;
+  cost "Shopify, 250 products, two objects each" shopify
+    (products ~n:250
+       [ obj "featuredMedia" [ leaf "id" ]; obj "seo" [ leaf "title" ] ])
+    35;
+  cost "Shopify, by edges" shopify
+    (obj ~first:10 "products" [ edges [ leaf "title" ] ])
+    6;
+  cost "Shopify, with pageInfo" shopify
+    (obj ~first:10 "products"
+       [ nodes [ leaf "title" ]; obj "pageInfo" [ leaf "hasNextPage" ] ])
+    6;
+  cost "Shopify, nested" shopify
+    (products [ obj ~first:5 "variants" [ nodes [ leaf "title" ] ] ])
+    26;
   cost "Shopify, a page of 0" shopify (products ~n:0 []) 2;
   (* Fields that merge count once. *)
-  cost "Shopify, the same field twice" shopify (S.Selection.list [ products []; products [] ]) 6;
+  cost "Shopify, the same field twice" shopify
+    (S.Selection.list [ products []; products [] ])
+    6;
   (* Of two type conditions, Shopify counts the dearer, and GitHub both. *)
-  let conds = obj "node" [ S.Selection.map ignore (S.Field.on "Product" [ "Product" ] (obj "seo" [ leaf "title" ])); S.Selection.map ignore (S.Field.on "Collection" [ "Collection" ] (obj ~first:10 "products" [ nodes [ leaf "title" ] ])) ] in
+  let conds =
+    obj "node"
+      [
+        S.Selection.map ignore
+          (S.Field.on "Product" [ "Product" ] (obj "seo" [ leaf "title" ]));
+        S.Selection.map ignore
+          (S.Field.on "Collection" [ "Collection" ]
+             (obj ~first:10 "products" [ nodes [ leaf "title" ] ]));
+      ]
+  in
   cost "Shopify, two type conditions" shopify conds 7;
   cost "GitHub, two type conditions" github conds 10
 
@@ -1095,7 +1466,9 @@ let () =
    alone. *)
 let () =
   print_endline "==== Cost: a request holds what the limit allows";
-  let rule = S.Cost.make ~max:10 (fun f ~sub -> if f.leaf then 1 else 2 + sub) in
+  let rule =
+    S.Cost.make ~max:10 (fun f ~sub -> if f.leaf then 1 else 2 + sub)
+  in
   let client =
     Script.client ~quiet:true
       [
@@ -1108,26 +1481,41 @@ let () =
     Query.repository ~owner:"ocaml" ~name:"dune"
       (Repository.issues ~first:5
          (Connection.nodes
-            (let+ t = Issue.title and+ n = Issue.number and+ c = Issue.created_at and+ s = Issue.state and+ u = Issue.url in
+            (let+ t = Issue.title
+             and+ n = Issue.number
+             and+ c = Issue.created_at
+             and+ s = Issue.state
+             and+ u = Issue.url in
              (t, n, c, s, u))))
   in
   Printf.printf "  estimates: %d, and %d for the big one (limit %d)\n"
-    (S.Cost.estimate rule (Query.viewer User.login)) (S.Cost.estimate rule big) (S.Cost.limit rule);
+    (S.Cost.estimate rule (Query.viewer User.login))
+    (S.Cost.estimate rule big) (S.Cost.limit rule);
   match
     Run_script.fetch ~cost:rule client
       O.Fetch.(
         let* ((a, b), (c, d)), e =
           both
             (both
-               (both (fetch (Query.viewer User.login)) (fetch (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name)))
-               (both (fetch (Query.repository ~owner:"ocaml" ~name:"opam" Repository.name)) (fetch (Query.viewer User.name))))
+               (both
+                  (fetch (Query.viewer User.login))
+                  (fetch
+                     (Query.repository ~owner:"ocaml" ~name:"dune"
+                        Repository.name)))
+               (both
+                  (fetch
+                     (Query.repository ~owner:"ocaml" ~name:"opam"
+                        Repository.name))
+                  (fetch (Query.viewer User.name))))
             (fetch big)
         in
         return (a, b, c, d, e))
   with
   | Ok (a, b, c, d, e) ->
-      Printf.printf "  %s, %s, %s, %s, %d issues; %d answers left\n" a (Option.value b ~default:"-")
-        (Option.value c ~default:"-") (Option.value d ~default:"-")
+      Printf.printf "  %s, %s, %s, %s, %d issues; %d answers left\n" a
+        (Option.value b ~default:"-")
+        (Option.value c ~default:"-")
+        (Option.value d ~default:"-")
         (List.length (Option.value e ~default:[]))
         (List.length client.answers)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
@@ -1138,7 +1526,9 @@ let () =
   print_endline "==== Cost: a lookup's IDs in halves";
   let rule =
     S.Cost.make ~max:2 (fun f ~sub ->
-        match List.assoc_opt "ids" f.args with Some (Jsont.Array (l, _)) -> List.length l * (1 + sub) | _ -> sub)
+        match List.assoc_opt "ids" f.args with
+        | Some (Jsont.Array (l, _)) -> List.length l * (1 + sub)
+        | _ -> sub)
   in
   let ids = List.map Id.of_string [ "I_1"; "I_2"; "I_3" ] in
   let answers () =
@@ -1148,8 +1538,13 @@ let () =
     ]
   in
   let client = Script.client (answers ()) in
-  (match Run_script.fetch ~cost:rule client O.Fetch.(map_p (fun id -> fetch_node titles id) ids) with
-  | Ok l -> Printf.printf "  fetch: %s\n" (String.concat ", " (List.map (Option.value ~default:"-") l))
+  (match
+     Run_script.fetch ~cost:rule client
+       O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
+   with
+  | Ok l ->
+      Printf.printf "  fetch: %s\n"
+        (String.concat ", " (List.map (Option.value ~default:"-") l))
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  lookup: %s\n"
@@ -1165,13 +1560,24 @@ let () =
   print_endline "==== Cost: IDs that cost nothing";
   let rule = S.Cost.make ~max:2 (fun f ~sub -> if f.leaf then 1 else 2 + sub) in
   let ids = List.map Id.of_string [ "I_1"; "I_2"; "I_3" ] in
-  let answer = {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},{"__typename":"Issue","title":"B"},{"__typename":"Issue","title":"C"}]}}|} in
+  let answer =
+    {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},{"__typename":"Issue","title":"B"},{"__typename":"Issue","title":"C"}]}}|}
+  in
   let client = Script.client ~quiet:true [ answer ] in
-  (match Run_script.fetch ~cost:rule client O.Fetch.(map_p (fun id -> fetch_node titles id) ids) with
-  | Ok l -> Printf.printf "  fetch: %s; %d answers left\n" (String.concat ", " (List.map (Option.value ~default:"-") l)) (List.length client.answers)
+  (match
+     Run_script.fetch ~cost:rule client
+       O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
+   with
+  | Ok l ->
+      Printf.printf "  fetch: %s; %d answers left\n"
+        (String.concat ", " (List.map (Option.value ~default:"-") l))
+        (List.length client.answers)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   let client = Script.client ~quiet:true [ answer ] in
   let l = Run_script.lookup ~cost:rule client titles ids in
   Printf.printf "  lookup: %s; %d answers left\n"
-    (String.concat ", " (List.map (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error") l))
+    (String.concat ", "
+       (List.map
+          (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
+          l))
     (List.length client.answers)

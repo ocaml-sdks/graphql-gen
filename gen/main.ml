@@ -4,15 +4,24 @@
    (Subset). *)
 
 let () =
-  let profile = ref "default" and print = ref false and keep = ref None and args = ref [] in
+  let profile = ref "default"
+  and print = ref false
+  and keep = ref None
+  and args = ref [] in
   Arg.parse
     [
-      ("--profile", Arg.Set_string profile, "NAME  default, github, cloudflare or shopify (custom scalars, small integers)");
-      ("--print", Arg.Set print, " print the files on stdout instead of writing them");
+      ( "--profile",
+        Arg.Set_string profile,
+        "NAME  default, github, cloudflare or shopify (custom scalars, small \
+         integers)" );
+      ( "--print",
+        Arg.Set print,
+        " print the files on stdout instead of writing them" );
       ( "--keep",
         Arg.String (fun f -> keep := Some f),
-        "FILE  only the types reachable from the root of queries and from the types that FILE lists, with the fields it \
-         lists for them (one type per line, then its fields)" );
+        "FILE  only the types reachable from the root of queries and from the \
+         types that FILE lists, with the fields it lists for them (one type \
+         per line, then its fields)" );
     ]
     (fun a -> args := !args @ [ a ])
     "graphql-gen [--profile NAME] [--keep FILE] SCHEMA.json DIR";
@@ -41,8 +50,13 @@ let () =
   | [ schema; dir ] ->
       let files = Graphql_gen.Emit.files profile (load schema) in
       if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
-      List.iter (fun (f, s) -> Out_channel.with_open_bin (Filename.concat dir f) (fun oc -> output_string oc s)) files;
+      List.iter
+        (fun (f, s) ->
+          Out_channel.with_open_bin (Filename.concat dir f) (fun oc ->
+              output_string oc s))
+        files;
       Printf.eprintf "graphql-gen: %d files in %s\n" (List.length files) dir
   | _ ->
-      prerr_endline "usage: graphql-gen [--profile NAME] [--keep FILE] SCHEMA.json DIR";
+      prerr_endline
+        "usage: graphql-gen [--profile NAME] [--keep FILE] SCHEMA.json DIR";
       exit 2

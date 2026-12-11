@@ -4,10 +4,12 @@ module R = struct
   include Openapi_runtime
   include Openapi_runner
 end
+
 module S = Graphql_select
 module Response = S.Response
 
-let summary errors = String.concat "; " (List.map (Format.asprintf "%a" Response.pp_error) errors)
+let summary errors =
+  String.concat "; " (List.map (Format.asprintf "%a" Response.pp_error) errors)
 
 (* A reply; without data, its errors are a failure (the runners' error, so
    that the API's rules classify it: a rate limit, say). *)
@@ -15,28 +17,46 @@ let reply_jsont data =
   Jsont.map ~kind:"GraphQL response"
     ~dec:(fun (r : _ Response.reply) ->
       match r with
-      | { data = None; errors = _ :: _ as errors } -> Jsont.Error.msg Jsont.Meta.none ("GraphQL errors: " ^ summary errors)
-      | { data = None; errors = [] } -> Jsont.Error.msg Jsont.Meta.none "GraphQL response without data or errors"
+      | { data = None; errors = _ :: _ as errors } ->
+          Jsont.Error.msg Jsont.Meta.none ("GraphQL errors: " ^ summary errors)
+      | { data = None; errors = [] } ->
+          Jsont.Error.msg Jsont.Meta.none
+            "GraphQL response without data or errors"
       | r -> r)
-    ~enc:Fun.id (Response.reply_jsont data)
+    ~enc:Fun.id
+    (Response.reply_jsont data)
 
 let var codec v =
   match Jsont.Json.encode' codec v with
   | Ok j -> j
-  | Error e -> invalid_arg ("Graphql_select_openapi.var: " ^ Openapi_runtime.json_error e)
+  | Error e ->
+      invalid_arg ("Graphql_select_openapi.var: " ^ Openapi_runtime.json_error e)
 
-let op ?base_url ?(path = "/graphql") ?operation_name ?(variables = []) ?idempotent ?mutation ~query data =
+let op ?base_url ?(path = "/graphql") ?operation_name ?(variables = [])
+    ?idempotent ?mutation ~query data =
   (* A mutation is not sent again after a failure that may have been
      performed; a query is (a 502 or 504: GitHub's timeouts). Pacing
      spaces mutations only: a query, though a POST, is a read. *)
-  let mutation = match mutation with Some b -> b | None -> S.Request.is_mutation query in
+  let mutation =
+    match mutation with Some b -> b | None -> S.Request.is_mutation query
+  in
   let idempotent = match idempotent with Some b -> b | None -> not mutation in
   R.make ~meth:`POST ?base_url ~path ~idempotent ~mutation
-    ~body:(R.Json_body (Jsont.json, S.Request.to_json { query; variables; operation_name }))
-    ~response:(R.Json (reply_jsont data)) ()
+    ~body:
+      (R.Json_body
+         (Jsont.json, S.Request.to_json { query; variables; operation_name }))
+    ~response:(R.Json (reply_jsont data))
+    ()
 
-let data (r : _ Response.reply) = match r with { data = Some d; errors = [] } -> Ok d | { errors; _ } -> Error errors
-let errors_of_body body = match R.decode_json Response.errors_jsont body with Ok l -> l | Error _ -> []
+let data (r : _ Response.reply) =
+  match r with
+  | { data = Some d; errors = [] } -> Ok d
+  | { errors; _ } -> Error errors
+
+let errors_of_body body =
+  match R.decode_json Response.errors_jsont body with
+  | Ok l -> l
+  | Error _ -> []
 
 let rec errors (e : R.error) =
   match e with
@@ -55,34 +75,46 @@ type failure = [ S.Error.t | `Failed of R.error ]
    request even when its body has GraphQL errors. *)
 let failure (e : R.error) : failure =
   match e with
-  | Unexpected { status; _ } when status < 500 -> ( match errors e with [] -> `Failed e | l -> `Rejected l)
+  | Unexpected { status; _ } when status < 500 -> (
+      match errors e with [] -> `Failed e | l -> `Rejected l)
   | _ -> `Failed e
 
-let failure_errors : failure -> _ = function `Failed e -> errors e | #S.Error.t as e -> S.Error.errors e
+let failure_errors : failure -> _ = function
+  | `Failed e -> errors e
+  | #S.Error.t as e -> S.Error.errors e
 
 let pp_failure ppf : failure -> unit = function
   | `Failed e -> Format.fprintf ppf "request failed: %a" R.pp_error e
   | #S.Error.t as e -> S.Error.pp ppf e
 
-let selection_op ~prepare ~mutation ?base_url ?path ?compact ?operation_name sel =
+let selection_op ~prepare ~mutation ?base_url ?path ?compact ?operation_name sel
+    =
   let (r : S.Request.t), decode = prepare ?compact ?operation_name sel in
   let o =
-    op ?base_url ?path ?operation_name ~variables:r.variables ~idempotent:(not mutation) ~mutation ~query:r.query Jsont.json
+    op ?base_url ?path ?operation_name ~variables:r.variables
+      ~idempotent:(not mutation) ~mutation ~query:r.query Jsont.json
   in
   match o.response with
-  | R.Json c -> { o with response = R.Json (Jsont.map ~kind:"GraphQL response" ~dec:decode c) }
+  | R.Json c ->
+      {
+        o with
+        response = R.Json (Jsont.map ~kind:"GraphQL response" ~dec:decode c);
+      }
 
 module Query = struct
   let op ?base_url ?path ?compact ?operation_name sel =
-    selection_op ~prepare:S.Query.prepare ~mutation:false ?base_url ?path ?compact ?operation_name sel
+    selection_op ~prepare:S.Query.prepare ~mutation:false ?base_url ?path
+      ?compact ?operation_name sel
 
   let batch_op ?base_url ?path ?compact ?operation_name qs =
-    selection_op ~prepare:S.Query.prepare_batch ~mutation:false ?base_url ?path ?compact ?operation_name qs
+    selection_op ~prepare:S.Query.prepare_batch ~mutation:false ?base_url ?path
+      ?compact ?operation_name qs
 end
 
 module Mutation = struct
   let op ?base_url ?path ?compact ?operation_name sel =
-    selection_op ~prepare:S.Mutation.prepare ~mutation:true ?base_url ?path ?compact ?operation_name sel
+    selection_op ~prepare:S.Mutation.prepare ~mutation:true ?base_url ?path
+      ?compact ?operation_name sel
 end
 
 let result = function
@@ -97,13 +129,18 @@ module Fetch = struct
     | Query : 'a S.Query.t * (('a, failure) result -> unit) -> request
     | Node : {
         key : string;
-        nodes : 'k S.Id.t list -> (('a option, S.Error.t) result list, S.query) S.Selection.t;
+        nodes :
+          'k S.Id.t list ->
+          (('a option, S.Error.t) result list, S.query) S.Selection.t;
         id : 'k S.Id.t;
         give : ('a option, failure) result -> unit;
       }
         -> request
 
-  type 'a t = Done of 'a | Failed of failure | Blocked of request list * (unit -> 'a t)
+  type 'a t =
+    | Done of 'a
+    | Failed of failure
+    | Blocked of request list * (unit -> 'a t)
 
   let return v = Done v
   let fail e = Failed e
@@ -114,7 +151,10 @@ module Fetch = struct
     | Blocked (r, k) -> Blocked (r, fun () -> map f (k ()))
 
   let rec bind t f =
-    match t with Done v -> f v | Failed e -> Failed e | Blocked (r, k) -> Blocked (r, fun () -> bind (k ()) f)
+    match t with
+    | Done v -> f v
+    | Failed e -> Failed e
+    | Blocked (r, k) -> Blocked (r, fun () -> bind (k ()) f)
 
   let rec catch = function
     | Done v -> Done (Ok v)
@@ -132,7 +172,8 @@ module Fetch = struct
         else
           Blocked
             ( List.concat_map (function Blocked (r, _) -> r | _ -> []) l,
-              fun () -> all (List.map (function Blocked (_, k) -> k () | t -> t) l) )
+              fun () ->
+                all (List.map (function Blocked (_, k) -> k () | t -> t) l) )
 
   let rec both a b =
     match (a, b) with
@@ -140,7 +181,8 @@ module Fetch = struct
     | Done x, Done y -> Done (x, y)
     | Done x, Blocked (r, k) -> Blocked (r, fun () -> both (Done x) (k ()))
     | Blocked (r, k), Done y -> Blocked (r, fun () -> both (k ()) (Done y))
-    | Blocked (r, k), Blocked (r', k') -> Blocked (r @ r', fun () -> both (k ()) (k' ()))
+    | Blocked (r, k), Blocked (r', k') ->
+        Blocked (r @ r', fun () -> both (k ()) (k' ()))
 
   let map_p f l = all (List.map f l)
 
@@ -149,7 +191,10 @@ module Fetch = struct
     match !cell with
     | Some (Ok v) -> Done v
     | Some (Error e) -> Failed e
-    | None -> Failed (`Decode ([], "Graphql_select_openapi.Fetch: a request without a result"))
+    | None ->
+        Failed
+          (`Decode
+             ([], "Graphql_select_openapi.Fetch: a request without a result"))
 
   let fetch q =
     let cell = ref None in
@@ -159,16 +204,24 @@ module Fetch = struct
      [nodes] field: the text of the lookup without IDs, and its variables. *)
   let key nodes =
     let (r : S.Request.t) = S.Query.request (nodes []) in
-    String.concat "\n" (r.query :: List.map (fun (k, v) -> k ^ "=" ^ Format.asprintf "%a" Jsont.pp_json v) r.variables)
+    String.concat "\n"
+      (r.query
+      :: List.map
+           (fun (k, v) -> k ^ "=" ^ Format.asprintf "%a" Jsont.pp_json v)
+           r.variables)
 
   let fetch_node nodes id =
     let cell = ref None in
-    Blocked ([ Node { key = key nodes; nodes; id; give = (fun r -> cell := Some r) } ], fun () -> await cell)
+    Blocked
+      ( [ Node { key = key nodes; nodes; id; give = (fun r -> cell := Some r) } ],
+        fun () -> await cell )
 
   let drain (p : _ S.Page.t) =
     let rec go acc (p : _ S.Page.t) =
       let acc = List.rev_append p.items acc in
-      match p.next with None -> Done (List.rev acc) | Some q -> bind (fetch q) (go acc)
+      match p.next with
+      | None -> Done (List.rev acc)
+      | Some q -> bind (fetch q) (go acc)
     in
     go [] p
 
@@ -184,59 +237,88 @@ end
 module Make (Runner : R.RUNNER) = struct
   let ( let* ) = Runner.Io.bind
   let run client op = Runner.Io.map result (Runner.run client op)
-  let query client ?base_url ?path ?compact ?operation_name q = run client (Query.op ?base_url ?path ?compact ?operation_name q)
+
+  let query client ?base_url ?path ?compact ?operation_name q =
+    run client (Query.op ?base_url ?path ?compact ?operation_name q)
 
   let mutation client ?base_url ?path ?compact ?operation_name m =
     run client (Mutation.op ?base_url ?path ?compact ?operation_name m)
 
-  let fold_connection client ?base_url ?path ?operation_name ?(variables = []) ?(cursor = "after") ~query data ~connection
-      f acc =
+  let fold_connection client ?base_url ?path ?operation_name ?(variables = [])
+      ?(cursor = "after") ~query data ~connection f acc =
     let rec page after acc =
       let variables =
         List.filter (fun (k, _) -> k <> cursor) variables
-        @ match after with Some c -> [ (cursor, Jsont.Json.string c) ] | None -> []
+        @
+        match after with
+        | Some c -> [ (cursor, Jsont.Json.string c) ]
+        | None -> []
       in
-      let* r = Runner.run client (op ?base_url ?path ?operation_name ~variables ~query data) in
+      let* r =
+        Runner.run client
+          (op ?base_url ?path ?operation_name ~variables ~query data)
+      in
       match r with
       | Error e -> Runner.Io.return (Error (`Request e))
-      | Ok { Response.errors = _ :: _ as errors; _ } -> Runner.Io.return (Error (`Graphql errors))
+      | Ok { Response.errors = _ :: _ as errors; _ } ->
+          Runner.Io.return (Error (`Graphql errors))
       | Ok { data = None; errors = [] } -> Runner.Io.return (Ok acc)
       | Ok { data = Some d; errors = [] } -> (
           let items, (info : S.Connection.page_info) = connection d in
           let* acc = f acc items in
           match info with
-          | { has_next_page = true; end_cursor = Some c } when Some c <> after -> page (Some c) acc
+          | { has_next_page = true; end_cursor = Some c } when Some c <> after
+            ->
+              page (Some c) acc
           | _ -> Runner.Io.return (Ok acc))
     in
-    page (List.find_map (fun (k, v) -> if k = cursor then Jsont.Json.decode Jsont.string v |> Result.to_option else None) variables) acc
+    page
+      (List.find_map
+         (fun (k, v) ->
+           if k = cursor then
+             Jsont.Json.decode Jsont.string v |> Result.to_option
+           else None)
+         variables)
+      acc
 
-  let fold_pages client ?base_url ?path ?compact ?operation_name ?after page_query f acc =
+  let fold_pages client ?base_url ?path ?compact ?operation_name ?after
+      page_query f acc =
     let rec page after acc =
-      let* r = run client (Query.op ?base_url ?path ?compact ?operation_name (page_query after)) in
+      let* r =
+        run client
+          (Query.op ?base_url ?path ?compact ?operation_name (page_query after))
+      in
       match r with
       | Error e -> Runner.Io.return (Error e)
       | Ok (items, (info : S.Connection.page_info)) -> (
           let* acc = f acc items in
           match info with
-          | { has_next_page = true; end_cursor = Some c } when Some c <> after -> page (Some c) acc
+          | { has_next_page = true; end_cursor = Some c } when Some c <> after
+            ->
+              page (Some c) acc
           | _ -> Runner.Io.return (Ok acc))
     in
     page after acc
 
-  let fold_next client ?base_url ?path ?compact ?operation_name (p : _ S.Page.t) f acc =
+  let fold_next client ?base_url ?path ?compact ?operation_name (p : _ S.Page.t)
+      f acc =
     let rec go (p : _ S.Page.t) acc =
       let* acc = f acc p.items in
       match p.next with
       | None -> Runner.Io.return (Ok acc)
       | Some q -> (
           let* r = query client ?base_url ?path ?compact ?operation_name q in
-          match r with Error e -> Runner.Io.return (Error e) | Ok p -> go p acc)
+          match r with
+          | Error e -> Runner.Io.return (Error e)
+          | Ok p -> go p acc)
     in
     go p acc
 
   let drain client ?base_url ?path ?compact ?operation_name p =
     let* r =
-      fold_next client ?base_url ?path ?compact ?operation_name p (fun acc l -> Runner.Io.return (List.rev_append l acc)) []
+      fold_next client ?base_url ?path ?compact ?operation_name p
+        (fun acc l -> Runner.Io.return (List.rev_append l acc))
+        []
     in
     Runner.Io.return (Result.map List.rev r)
 
@@ -254,18 +336,30 @@ module Make (Runner : R.RUNNER) = struct
      that is split again was decoded already; [failed] gets its failure;
      [halves], if it has them, are two queries that do its work between
      them, such as a lookup's with half its IDs each. *)
-  type item = { q : (unit -> unit) S.Query.t; failed : failure -> unit; halves : (unit -> item * item) option }
+  type item = {
+    q : (unit -> unit) S.Query.t;
+    failed : failure -> unit;
+    halves : (unit -> item * item) option;
+  }
 
   (* Sends queries in batches: those of each set of directives of the
      operation apart, [batch] to a request, and a request that fails as a
      whole, when one of its queries may be the cause, split in two and sent
      again, down to the halves of a single query that has them. *)
-  let send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch (items : item list) =
+  let send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch
+      (items : item list) =
     let rec send group =
-      let* r = run client (Query.batch_op ?base_url ?path ?compact ?operation_name (List.map (fun i -> i.q) group)) in
+      let* r =
+        run client
+          (Query.batch_op ?base_url ?path ?compact ?operation_name
+             (List.map (fun i -> i.q) group))
+      in
       match (r, group) with
       | Ok results, _ ->
-          List.iter2 (fun i -> function Ok commit -> commit () | Error e -> i.failed (e :> failure)) group results;
+          List.iter2
+            (fun i -> function
+              | Ok commit -> commit () | Error e -> i.failed (e :> failure))
+            group results;
           Runner.Io.return ()
       | Error e, _ :: _ :: _ when split_on e ->
           let a = List.filteri (fun k _ -> k < List.length group / 2) group in
@@ -291,7 +385,8 @@ module Make (Runner : R.RUNNER) = struct
       | [] -> Runner.Io.return ()
       | l ->
           let rec take n total acc = function
-            | (i, c) :: rest when n < batch && (n = 0 || total + c <= limit) -> take (n + 1) (total + c) (i :: acc) rest
+            | (i, c) :: rest when n < batch && (n = 0 || total + c <= limit) ->
+                take (n + 1) (total + c) (i :: acc) rest
             | rest -> (List.rev acc, rest)
           in
           let group, rest = take 0 0 [] l in
@@ -301,15 +396,21 @@ module Make (Runner : R.RUNNER) = struct
     let chunks l = chunks (List.map (fun i -> (i, estimate i)) l) in
     (* A request for the queries of each set of directives of the
        operation: those of a country's prices apart from the others. *)
-    let keyed = List.map (fun item -> (S.Query.directives_key item.q, item)) items in
+    let keyed =
+      List.map (fun item -> (S.Query.directives_key item.q, item)) items
+    in
     let keys = List.sort_uniq compare (List.map fst keyed) in
     List.fold_left
       (fun acc k ->
         let* () = acc in
-        chunks (List.filter_map (fun (k', item) -> if k' = k then Some item else None) keyed))
+        chunks
+          (List.filter_map
+             (fun (k', item) -> if k' = k then Some item else None)
+             keyed))
       (Runner.Io.return ()) keys
 
-  let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10) ?cost (pages : _ S.Page.t list) =
+  let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10)
+      ?cost (pages : _ S.Page.t list) =
     if batch < 1 then invalid_arg "Graphql_select_openapi.drain_all: batch < 1";
     let pages = Array.of_list pages in
     let n = Array.length pages in
@@ -326,7 +427,9 @@ module Make (Runner : R.RUNNER) = struct
       | [] ->
           Runner.Io.return
             (List.init n (fun i ->
-                 match failed.(i) with Some e -> Error e | None -> Ok (List.concat (List.rev got.(i)))))
+                 match failed.(i) with
+                 | Some e -> Error e
+                 | None -> Ok (List.concat (List.rev got.(i)))))
       | pending ->
           let item i =
             {
@@ -340,7 +443,10 @@ module Make (Runner : R.RUNNER) = struct
               halves = None;
             }
           in
-          let* () = send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch (List.map item pending) in
+          let* () =
+            send_batches client ?base_url ?path ?compact ?operation_name ?cost
+              ~batch (List.map item pending)
+          in
           rounds ()
     in
     rounds ()
@@ -350,7 +456,8 @@ module Make (Runner : R.RUNNER) = struct
      distinct IDs, [ids] to a [nodes] field, and its lookups, given the
      same IDs, merge into that field, each decoding it with its own
      selection. *)
-  let fetch client ?base_url ?path ?compact ?operation_name ?(batch = 10) ?(ids = 100) ?cost t =
+  let fetch client ?base_url ?path ?compact ?operation_name ?(batch = 10)
+      ?(ids = 100) ?cost t =
     if batch < 1 then invalid_arg "Graphql_select_openapi.fetch: batch < 1";
     if ids < 1 then invalid_arg "Graphql_select_openapi.fetch: ids < 1";
     let round requests =
@@ -358,7 +465,12 @@ module Make (Runner : R.RUNNER) = struct
         List.filter_map
           (function
             | Fetch.Query (q, give) ->
-                Some { q = S.Selection.map (fun v () -> give (Ok v)) q; failed = (fun e -> give (Error e)); halves = None }
+                Some
+                  {
+                    q = S.Selection.map (fun v () -> give (Ok v)) q;
+                    failed = (fun e -> give (Error e));
+                    halves = None;
+                  }
             | Fetch.Node _ -> None)
           requests
       in
@@ -368,17 +480,30 @@ module Make (Runner : R.RUNNER) = struct
         (function
           | Fetch.Node { key; _ } as r ->
               if not (Hashtbl.mem groups key) then order := key :: !order;
-              Hashtbl.replace groups key (r :: Option.value ~default:[] (Hashtbl.find_opt groups key))
+              Hashtbl.replace groups key
+                (r :: Option.value ~default:[] (Hashtbl.find_opt groups key))
           | Fetch.Query _ -> ())
         requests;
-      let rec take n = function x :: l when n > 0 -> x :: take (n - 1) l | _ -> [] in
-      let rec drop n = function _ :: l when n > 0 -> drop (n - 1) l | l -> l in
-      let rec chunks = function [] -> [] | l -> take ids l :: chunks (drop ids l) in
+      let rec take n = function
+        | x :: l when n > 0 -> x :: take (n - 1) l
+        | _ -> []
+      in
+      let rec drop n = function
+        | _ :: l when n > 0 -> drop (n - 1) l
+        | l -> l
+      in
+      let rec chunks = function
+        | [] -> []
+        | l -> take ids l :: chunks (drop ids l)
+      in
       let lookups =
         List.concat_map
           (fun key ->
             let members = List.rev (Hashtbl.find groups key) in
-            let id_of = function Fetch.Node { id; _ } -> S.Id.to_string id | Fetch.Query _ -> assert false in
+            let id_of = function
+              | Fetch.Node { id; _ } -> S.Id.to_string id
+              | Fetch.Query _ -> assert false
+            in
             let seen = Hashtbl.create 64 in
             let distinct =
               List.filter_map
@@ -393,7 +518,9 @@ module Make (Runner : R.RUNNER) = struct
             (* The query of the lookups of [chunk], which a rejected
                request splits into the queries of its halves. *)
             let rec item chunk =
-              let in_chunk = List.filter (fun r -> List.mem (id_of r) chunk) members in
+              let in_chunk =
+                List.filter (fun r -> List.mem (id_of r) chunk) members
+              in
               (* Each lookup's value: its ID's, at its place in the chunk. *)
               let one : Fetch.request -> (unit -> unit) S.Query.t = function
                 | Fetch.Node { nodes; id; give; _ } ->
@@ -406,22 +533,43 @@ module Make (Runner : R.RUNNER) = struct
                             (Error
                                (`Decode
                                   ( [],
-                                    Printf.sprintf "nodes: %d values for %d IDs" (List.length results)
-                                      (List.length chunk) )))
+                                    Printf.sprintf "nodes: %d values for %d IDs"
+                                      (List.length results) (List.length chunk)
+                                  )))
                         else
-                          match List.assoc_opt k (List.combine chunk results) with
-                          | Some r -> give (Result.map_error (fun e -> (e :> failure)) r)
-                          | None -> give (Error (`Decode ([], "nodes: an ID without a value"))))
+                          match
+                            List.assoc_opt k (List.combine chunk results)
+                          with
+                          | Some r ->
+                              give
+                                (Result.map_error (fun e -> (e :> failure)) r)
+                          | None ->
+                              give
+                                (Error
+                                   (`Decode ([], "nodes: an ID without a value"))))
                       (nodes ids)
                 | Fetch.Query _ -> assert false
               in
               let n = List.length chunk in
               {
-                q = S.Selection.map (fun commits () -> List.iter (fun c -> c ()) commits) (S.Selection.list (List.map one in_chunk));
-                failed = (fun e -> List.iter (function Fetch.Node { give; _ } -> give (Error e) | Fetch.Query _ -> ()) in_chunk);
+                q =
+                  S.Selection.map
+                    (fun commits () -> List.iter (fun c -> c ()) commits)
+                    (S.Selection.list (List.map one in_chunk));
+                failed =
+                  (fun e ->
+                    List.iter
+                      (function
+                        | Fetch.Node { give; _ } -> give (Error e)
+                        | Fetch.Query _ -> ())
+                      in_chunk);
                 halves =
                   (if n < 2 then None
-                   else Some (fun () -> (item (List.filteri (fun i _ -> i < n / 2) chunk), item (List.filteri (fun i _ -> i >= n / 2) chunk))));
+                   else
+                     Some
+                       (fun () ->
+                         ( item (List.filteri (fun i _ -> i < n / 2) chunk),
+                           item (List.filteri (fun i _ -> i >= n / 2) chunk) )));
               }
             in
             (* A chunk whose lookups would cost more than the rule's limit,
@@ -433,7 +581,8 @@ module Make (Runner : R.RUNNER) = struct
               | Some c when List.length chunk > 1 ->
                   let e = S.Cost.estimate c it.q and n = List.length chunk in
                   let first = List.filteri (fun i _ -> i < n / 2) chunk in
-                  if e > S.Cost.limit c && S.Cost.estimate c (item first).q < e then
+                  if e > S.Cost.limit c && S.Cost.estimate c (item first).q < e
+                  then
                     fit first @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
                   else [ it ]
               | _ -> [ it ]
@@ -441,7 +590,8 @@ module Make (Runner : R.RUNNER) = struct
             List.concat_map fit (chunks distinct))
           (List.rev !order)
       in
-      send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch (queries @ lookups)
+      send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch
+        (queries @ lookups)
     in
     let rec go = function
       | Fetch.Done v -> Runner.Io.return (Ok v)
@@ -452,7 +602,8 @@ module Make (Runner : R.RUNNER) = struct
     in
     go t
 
-  let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100) ?cost nodes ids =
+  let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100)
+      ?cost nodes ids =
     if batch < 1 then invalid_arg "Graphql_select_openapi.lookup: batch < 1";
     (* Each ID once, in the order of its first occurrence. *)
     let seen = Hashtbl.create 64 in
@@ -460,19 +611,31 @@ module Make (Runner : R.RUNNER) = struct
       List.filter
         (fun id ->
           let k = S.Id.to_string id in
-          (not (Hashtbl.mem seen k)) && (Hashtbl.add seen k (); true))
+          (not (Hashtbl.mem seen k))
+          &&
+          (Hashtbl.add seen k ();
+           true))
         ids
     in
     let results = Hashtbl.create 64 in
     let set id r = Hashtbl.replace results (S.Id.to_string id) r in
     let rec send chunk =
-      let* r = query client ?base_url ?path ?compact ?operation_name (nodes chunk) in
+      let* r =
+        query client ?base_url ?path ?compact ?operation_name (nodes chunk)
+      in
       match r with
       | Ok l when List.length l = List.length chunk ->
-          List.iter2 (fun id r -> set id (Result.map_error (fun e -> (e :> failure)) r)) chunk l;
+          List.iter2
+            (fun id r -> set id (Result.map_error (fun e -> (e :> failure)) r))
+            chunk l;
           Runner.Io.return ()
       | Ok l ->
-          let e = `Decode ([], Printf.sprintf "nodes: %d values for %d IDs" (List.length l) (List.length chunk)) in
+          let e =
+            `Decode
+              ( [],
+                Printf.sprintf "nodes: %d values for %d IDs" (List.length l)
+                  (List.length chunk) )
+          in
           List.iter (fun id -> set id (Error e)) chunk;
           Runner.Io.return ()
       | Error e when List.length chunk > 1 && split_on e ->
@@ -496,7 +659,9 @@ module Make (Runner : R.RUNNER) = struct
       | _ -> [ chunk ]
     in
     let rec chunks = function
-      | [] -> Runner.Io.return (List.map (fun id -> Hashtbl.find results (S.Id.to_string id)) ids)
+      | [] ->
+          Runner.Io.return
+            (List.map (fun id -> Hashtbl.find results (S.Id.to_string id)) ids)
       | l ->
           let* () =
             List.fold_left

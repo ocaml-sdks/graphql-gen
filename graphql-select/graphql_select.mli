@@ -83,8 +83,10 @@ module Response : sig
   type location = { line : int; column : int }
   (** A position in the document, by line and column. *)
 
-  type path_item = Field of string | Index of int
-  (** A step in a {!type-path}: a member of an object, or an element of a
+  type path_item =
+    | Field of string
+    | Index of int
+        (** A step in a {!type-path}: a member of an object, or an element of a
       list, by its index. A field's value is the member named after its
       {b response key}: the field's alias if the document gives it one,
       else its name. *)
@@ -196,7 +198,8 @@ module Error : sig
       (** [`Decode (path, message)]: the value at [path] does not decode,
           or its response key is missing, and [message] says why. A
           response with neither data nor errors also fails this way, with
-          the empty path, and so does one whose data is not an object. *) ]
+          the empty path, and so does one whose data is not an object. *)
+    ]
   (** Why a response does not give a selection's value. It is a
       polymorphic variant, so that what sends documents can add failures
       of its own, such as no response or an error status, and keep one
@@ -377,7 +380,9 @@ module Connection : sig
   val page_info : (page_info, ('n, 'c) connection) Selection.t
   (** Selects [pageInfo { hasNextPage endCursor }]. *)
 
-  val page : ('a, 'n) Selection.t -> ('a list * page_info, ('n, 'c) connection) Selection.t
+  val page :
+    ('a, 'n) Selection.t ->
+    ('a list * page_info, ('n, 'c) connection) Selection.t
   (** [page sel] selects a page: its nodes, with [sel] on each, as
       {!nodes} does, and its {!type-page_info}. It is what
       [Graphql_select_openapi.Make.fold_pages] follows. *)
@@ -385,7 +390,9 @@ module Connection : sig
   val last_page : page_info
   (** The {!type-page_info} of a page with no next one. *)
 
-  val or_empty : (('a list * page_info) option, 'k) Selection.t -> ('a list * page_info, 'k) Selection.t
+  val or_empty :
+    (('a list * page_info) option, 'k) Selection.t ->
+    ('a list * page_info, 'k) Selection.t
   (** [or_empty s] is [s], with [null] read as an empty page with no next
       one: for a page whose parent may be [null], such as the issues of
       [Query.repository]. A [null] that an error explains is still a
@@ -472,7 +479,8 @@ module Filter : sig
   (** The comparisons of an array column, of type ['a] for an array of
       ['a]: [has], [hasall], [hasany], [nothas] and [isempty]. *)
 
-  val column : ?list:'a list Jsont.t -> string -> 'a Jsont.t -> ('a, 'ops, 'k) column
+  val column :
+    ?list:'a list Jsont.t -> string -> 'a Jsont.t -> ('a, 'ops, 'k) column
   (** [column name codec] is the column [name], whose values [codec]
       encodes, and lists of them [list], by default [Jsont.list codec]:
       for generated code. *)
@@ -592,7 +600,11 @@ end
 
 (** A GraphQL request: a document and its variables. *)
 module Request : sig
-  type t = { query : string; variables : (string * Jsont.json) list; operation_name : string option }
+  type t = {
+    query : string;
+    variables : (string * Jsont.json) list;
+    operation_name : string option;
+  }
   (** The document [query], the values of its [variables] by name, and the
       name of the operation to run, if the request gives one. *)
 
@@ -645,7 +657,11 @@ module Query : sig
       [body] is [Ok s], with [s] the body to send. [decode_body] reports a
       body that is not a GraphQL response as a [`Decode] failure. *)
 
-  val prepare : ?compact:bool -> ?operation_name:string -> 'a t -> Request.t * (Response.t -> ('a, Error.t) result)
+  val prepare :
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a t ->
+    Request.t * (Response.t -> ('a, Error.t) result)
   (** [prepare q] is [request q] and [decode q], with the document printed
       once rather than twice. It is for what sends queries, such as
       [Graphql_select_openapi.Query.op]. *)
@@ -701,7 +717,10 @@ module Mutation : sig
   (** As {!Graphql_select.Query.decode}. *)
 
   val prepare :
-    ?compact:bool -> ?operation_name:string -> 'a t -> Request.t * (Response.t -> ('a, Error.t) result)
+    ?compact:bool ->
+    ?operation_name:string ->
+    'a t ->
+    Request.t * (Response.t -> ('a, Error.t) result)
   (** As {!Graphql_select.Query.prepare}. *)
 end
 
@@ -757,7 +776,9 @@ module Page : sig
       the object was deleted, or its [id] now names something else. *)
 
   val root :
-    (string option -> ('a list * Connection.page_info, query) Selection.t) -> string option -> ('a t, query) Selection.t
+    (string option -> ('a list * Connection.page_info, query) Selection.t) ->
+    string option ->
+    ('a t, query) Selection.t
   (** [root conn after] is the page that [conn after] selects on [Query].
       The next page's query is [conn cursor]. *)
 end
@@ -783,7 +804,12 @@ module Cost : sig
   }
   (** A field of a query, as a rule sees it. *)
 
-  val make : ?fragments:[ `Sum | `Max ] -> ?scale:int -> max:int -> (field -> sub:int -> int) -> t
+  val make :
+    ?fragments:[ `Sum | `Max ] ->
+    ?scale:int ->
+    max:int ->
+    (field -> sub:int -> int) ->
+    t
   (** [make ~max cost] is the rule whose fields cost [cost f ~sub], with
       [sub] the cost of [f]'s sub-selection, 0 for a leaf; a selection
       costs the sum of its fields, and of its type conditions, or the
@@ -835,7 +861,10 @@ end
     in chunks. *)
 module Lookup : sig
   val nodes :
-    typename:string -> ('a, 'k) Selection.t -> 'k Id.t list -> (('a option, Error.t) result list, query) Selection.t
+    typename:string ->
+    ('a, 'k) Selection.t ->
+    'k Id.t list ->
+    (('a option, Error.t) result list, query) Selection.t
   (** [nodes ~typename sel ids] selects [sel] on the objects of the type
       [typename] whose IDs are [ids], in order, with
       [nodes(ids: ...) { ... on typename { ... } }]. Each ID gives its
@@ -899,19 +928,32 @@ module Field : sig
   (** [opt name type codec v] is as {!val-arg} with the value of [v], or no
       argument if [v] is [None]. *)
 
-  val scalar : ?args:arg list -> string -> string -> ('a, 'b) typ -> 'a Jsont.t -> ('b, 'k) Selection.t
+  val scalar :
+    ?args:arg list ->
+    string ->
+    string ->
+    ('a, 'b) typ ->
+    'a Jsont.t ->
+    ('b, 'k) Selection.t
   (** [scalar name type typ codec] is the field [name], whose named type
       [type] is a scalar or an enum, decoded with [codec]. [typ] says how
       the field's type wraps the named type, and [args] are the field's
       arguments. The type is not printed: it tells which occurrences of
       the field may be merged. *)
 
-  val obj : ?args:arg list -> string -> string -> ('a, 'b) typ -> ('a, 'm) Selection.t -> ('b, 'k) Selection.t
+  val obj :
+    ?args:arg list ->
+    string ->
+    string ->
+    ('a, 'b) typ ->
+    ('a, 'm) Selection.t ->
+    ('b, 'k) Selection.t
   (** [obj name type typ sel] is the field [name], whose named type [type]
       is an object, an interface or a union, with the selection [sel] on
       it. The rest is as for {!scalar}. *)
 
-  val directive : string -> arg list -> ('a, 'k) Selection.t -> ('a, 'k) Selection.t
+  val directive :
+    string -> arg list -> ('a, 'k) Selection.t -> ('a, 'k) Selection.t
   (** [directive name args q] is the query or mutation [q] with the
       directive [@name(args)] on its operation, such as Shopify's
       [@inContext(country: $country)]: its arguments are variables, as a
@@ -926,7 +968,8 @@ module Field : sig
       ({!Graphql_select.Page}) keep the directives of the query whose
       page they follow. *)
 
-  val on : string -> string list -> ('a, 'm) Selection.t -> ('a option, 'k) Selection.t
+  val on :
+    string -> string list -> ('a, 'm) Selection.t -> ('a option, 'k) Selection.t
   (** [on type possible sel] is the type condition
       [... on type { sel }]. It gives the value of [sel] when the object's
       [__typename] is one of [possible], the object types that are [type]
@@ -940,7 +983,8 @@ module Field : sig
   (** [case type possible sel] is the case of the objects of type [type],
       as for {!on}. *)
 
-  val cases : ('a, 'k) case option list -> other:(string -> 'a) -> ('a, 'k) Selection.t
+  val cases :
+    ('a, 'k) case option list -> other:(string -> 'a) -> ('a, 'k) Selection.t
   (** [cases l ~other] gives, for an object, the value of the first case
       of [l] whose [possible] types include the object's [__typename], or
       else [other] applied to the [__typename]. [None] items are ignored,

@@ -30,8 +30,15 @@ let json = scalar "Jsont.json" "Jsont.json"
 let int64 = scalar "int64" "Scalar.int"
 let int = scalar "int" "Jsont.int"
 let float = scalar "float" "Jsont.number"
+
 let default =
-  { name = "default"; scalars = []; small = (fun n -> n = "first" || n = "last"); small_scalars = [ "Int" ]; filters = false }
+  {
+    name = "default";
+    scalars = [];
+    small = (fun n -> n = "first" || n = "last");
+    small_scalars = [ "Int" ];
+    filters = false;
+  }
 
 (* GitHub's DateTime, PreciseDateTime and GitTimestamp are dates and times;
    BigInt comes as a string; CustomPropertyValue is a string or a list of
@@ -41,7 +48,15 @@ let default =
 let github_large n =
   String.ends_with ~suffix:"Id" n
   || String.ends_with ~suffix:"InCents" n
-  || List.mem n [ "size"; "totalSize"; "byteSize"; "diskUsage"; "totalDiskUsage"; "maxFileSize" ]
+  || List.mem n
+       [
+         "size";
+         "totalSize";
+         "byteSize";
+         "diskUsage";
+         "totalDiskUsage";
+         "maxFileSize";
+       ]
 
 let github =
   {
@@ -97,7 +112,12 @@ let shopify =
   {
     name = "shopify";
     scalars =
-      [ ("DateTime", date_time); ("Date", date); ("BigInt", scalar "int64" "Scalar.big_int"); ("JSON", json) ];
+      [
+        ("DateTime", date_time);
+        ("Date", date);
+        ("BigInt", scalar "int64" "Scalar.big_int");
+        ("JSON", json);
+      ];
     small = (fun _ -> true);
     small_scalars = [ "Int" ];
     filters = false;

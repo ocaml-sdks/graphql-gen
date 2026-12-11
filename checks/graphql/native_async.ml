@@ -22,7 +22,11 @@ let () =
   let id = Printf.sprintf "%08x" (Random.bits ()) in
   Async_unix.Thread_safe.block_on_async_exn (fun () ->
       let base_url = Sys.argv.(1) in
-      Async_kernel.Deferred.bind (C.run (M.Client.make ~base_url (Openapi_runner.Headers [])) ~id) ~f:(fun s ->
+      Async_kernel.Deferred.bind
+        (C.run (M.Client.make ~base_url (Openapi_runner.Headers [])) ~id)
+        ~f:(fun s ->
           print_string s;
           Async_kernel.Deferred.map ~f:print_string
-            (CP.run (MP.Client.make ~base_url (Openapi_runner.Headers [])) ~now:Unix.gettimeofday ~id)))
+            (CP.run
+               (MP.Client.make ~base_url (Openapi_runner.Headers []))
+               ~now:Unix.gettimeofday ~id)))

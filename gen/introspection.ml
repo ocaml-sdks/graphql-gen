@@ -18,7 +18,12 @@ type field = {
   deprecated : string option;  (** The reason, if the field is deprecated. *)
 }
 
-type enum_value = { name : string; description : string option; deprecated : string option }
+type enum_value = {
+  name : string;
+  description : string option;
+  deprecated : string option;
+}
+
 type kind = Scalar | Object | Interface | Union | Enum | Input_object
 
 type full_type = {
@@ -40,12 +45,29 @@ type directive = {
   args : input_value list;
 }
 
-type schema = { query : string option; mutation : string option; types : full_type list; directives : directive list }
+type schema = {
+  query : string option;
+  mutation : string option;
+  types : full_type list;
+  directives : directive list;
+}
 
-let member k = function `Assoc l -> ( try List.assoc k l with Not_found -> `Null) | _ -> `Null
+let member k = function
+  | `Assoc l -> ( try List.assoc k l with Not_found -> `Null)
+  | _ -> `Null
+
 let str_opt = function `String s -> Some s | _ -> None
-let str j = match j with `String s -> s | _ -> failwith "introspection: a name is not a string"
-let list f = function `List l -> List.map f l | `Null -> [] | _ -> failwith "introspection: not a list"
+
+let str j =
+  match j with
+  | `String s -> s
+  | _ -> failwith "introspection: a name is not a string"
+
+let list f = function
+  | `List l -> List.map f l
+  | `Null -> []
+  | _ -> failwith "introspection: not a list"
+
 let bool = function `Bool b -> b | _ -> false
 
 let rec type_ref j =
@@ -56,7 +78,10 @@ let rec type_ref j =
 
 let deprecation j =
   if bool (member "isDeprecated" j) then
-    Some (match str_opt (member "deprecationReason" j) with Some r -> r | None -> "Deprecated.")
+    Some
+      (match str_opt (member "deprecationReason" j) with
+      | Some r -> r
+      | None -> "Deprecated.")
   else None
 
 let input_value j : input_value =
@@ -77,7 +102,11 @@ let field j : field =
   }
 
 let enum_value j : enum_value =
-  { name = str (member "name" j); description = str_opt (member "description" j); deprecated = deprecation j }
+  {
+    name = str (member "name" j);
+    description = str_opt (member "description" j);
+    deprecated = deprecation j;
+  }
 
 let kind = function
   | "SCALAR" -> Scalar
@@ -112,7 +141,10 @@ let directive j : directive =
 
 (* The directives of an operation: those whose locations include
    [location], ["QUERY"] or ["MUTATION"]. *)
-let operation_directives location (s : schema) = List.filter (fun (d : directive) -> List.mem location d.locations) s.directives
+let operation_directives location (s : schema) =
+  List.filter
+    (fun (d : directive) -> List.mem location d.locations)
+    s.directives
 
 let of_json j =
   let s =

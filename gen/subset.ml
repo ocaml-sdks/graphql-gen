@@ -9,13 +9,20 @@ type t = (string * string list) list
 let of_string s =
   String.split_on_char '\n' s
   |> List.filter_map (fun line ->
-         let line = match String.index_opt line '#' with Some i -> String.sub line 0 i | None -> line in
-         match List.filter (( <> ) "") (String.split_on_char ' ' (String.map (function '\t' | '\r' -> ' ' | c -> c) line)) with
-         | [] -> None
-         | ty :: fields -> Some (ty, fields))
+      let line =
+        match String.index_opt line '#' with
+        | Some i -> String.sub line 0 i
+        | None -> line
+      in
+      match
+        List.filter (( <> ) "")
+          (String.split_on_char ' '
+             (String.map (function '\t' | '\r' -> ' ' | c -> c) line))
+      with
+      | [] -> None
+      | ty :: fields -> Some (ty, fields))
 
 let of_file f = of_string (In_channel.with_open_bin f In_channel.input_all)
-
 let rec named = function Named n -> n | Non_null t | List t -> named t
 
 let apply (keep : t) (schema : schema) =
@@ -48,7 +55,9 @@ let apply (keep : t) (schema : schema) =
     | _ -> ()
   in
   List.iter
-    (fun (n, _) -> if not (Hashtbl.mem types n) then failwith (Printf.sprintf "keep: the schema has no type %s" n))
+    (fun (n, _) ->
+      if not (Hashtbl.mem types n) then
+        failwith (Printf.sprintf "keep: the schema has no type %s" n))
     keep;
   Option.iter visit schema.query;
   List.iter (fun (n, _) -> visit n) keep;
@@ -56,11 +65,21 @@ let apply (keep : t) (schema : schema) =
   let directive_args location root =
     if Option.is_some root then
       List.iter
-        (fun (d : directive) -> List.iter (fun (a : input_value) -> visit (named a.typ)) d.args)
+        (fun (d : directive) ->
+          List.iter (fun (a : input_value) -> visit (named a.typ)) d.args)
         (operation_directives location schema)
   in
   directive_args "QUERY" schema.query;
-  directive_args "MUTATION" (Option.bind schema.mutation (fun m -> if Hashtbl.mem seen m then Some m else None));
-  let types = List.filter_map (fun (t : full_type) -> Hashtbl.find_opt seen t.name) schema.types in
-  let mutation = Option.bind schema.mutation (fun m -> if Hashtbl.mem seen m then Some m else None) in
+  directive_args "MUTATION"
+    (Option.bind schema.mutation (fun m ->
+         if Hashtbl.mem seen m then Some m else None));
+  let types =
+    List.filter_map
+      (fun (t : full_type) -> Hashtbl.find_opt seen t.name)
+      schema.types
+  in
+  let mutation =
+    Option.bind schema.mutation (fun m ->
+        if Hashtbl.mem seen m then Some m else None)
+  in
   { schema with types; mutation }

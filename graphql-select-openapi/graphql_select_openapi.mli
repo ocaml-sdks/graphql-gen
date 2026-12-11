@@ -91,7 +91,9 @@ val var : 'a Jsont.t -> 'a -> Jsont.json
 (** [var codec v] is the value of a variable, [v] encoded with [codec], for
     [~variables]. Raises [Invalid_argument] if [codec] cannot encode [v]. *)
 
-val data : 'a Graphql_select.Response.reply -> ('a, Graphql_select.Response.error list) result
+val data :
+  'a Graphql_select.Response.reply ->
+  ('a, Graphql_select.Response.error list) result
 (** [data r] is the data of the reply [r] when it has data and no errors,
     and [Error errors] otherwise. An operation never gives a reply with
     neither data nor errors. *)
@@ -120,7 +122,11 @@ val rate_limit_codes : string list
 
 val classify :
   ?codes:string list ->
-  (now:float -> status:int -> headers:(string * string) list -> string -> Openapi_runner.Retry.verdict) ->
+  (now:float ->
+  status:int ->
+  headers:(string * string) list ->
+  string ->
+  Openapi_runner.Retry.verdict) ->
   now:float ->
   status:int ->
   headers:(string * string) list ->
@@ -217,7 +223,8 @@ module Query : sig
     ?compact:bool ->
     ?operation_name:string ->
     'a Graphql_select.Query.t list ->
-    (('a, Graphql_select.Error.t) result list, Graphql_select.Error.t) result Openapi_runtime.op
+    (('a, Graphql_select.Error.t) result list, Graphql_select.Error.t) result
+    Openapi_runtime.op
   (** [batch_op qs] is the operation for the queries [qs], sent in one
       request, as {!Graphql_select.Query.prepare_batch} prints and decodes
       them: the result of each query, or the failure of the whole
@@ -241,7 +248,9 @@ module Mutation : sig
       second apart. *)
 end
 
-val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result -> ('a, failure) result
+val result :
+  (('a, Graphql_select.Error.t) result, Openapi_runner.error) result ->
+  ('a, failure) result
 (** [result r] turns a runner's result for {!Query.op} or {!Mutation.op}
     into one result. The runner's error becomes a {!type-failure}, as
     {!val-failure} says. *)
@@ -281,7 +290,8 @@ module Fetch : sig
   (** [fetch q] is the value of the query [q]. *)
 
   val fetch_node :
-    ('k Graphql_select.Id.t list -> ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
+    ('k Graphql_select.Id.t list ->
+    ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
     'k Graphql_select.Id.t ->
     'a option t
   (** [fetch_node nodes id] is the object whose ID is [id], with [nodes] the
@@ -354,7 +364,10 @@ end
     runner, and [Runner.Io.t] is the runner's type of results: a promise
     with Lwt, the value itself with Eio. *)
 module Make (Runner : Openapi_runner.RUNNER) : sig
-  val run : Runner.client -> ('a, Graphql_select.Error.t) result Openapi_runtime.op -> ('a, failure) result Runner.Io.t
+  val run :
+    Runner.client ->
+    ('a, Graphql_select.Error.t) result Openapi_runtime.op ->
+    ('a, failure) result Runner.Io.t
   (** [run client op] runs [op], made by {!Query.op} or {!Mutation.op},
       with the client [client], and gives its value or its failure. *)
 
@@ -392,7 +405,11 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     connection:('a -> 'item list * Graphql_select.Connection.page_info) ->
     ('acc -> 'item list -> 'acc Runner.Io.t) ->
     'acc ->
-    ('acc, [ `Request of Openapi_runner.error | `Graphql of Graphql_select.Response.error list ]) result Runner.Io.t
+    ( 'acc,
+      [ `Request of Openapi_runner.error
+      | `Graphql of Graphql_select.Response.error list ] )
+    result
+    Runner.Io.t
   (** [fold_connection client ~query data ~connection f acc] requests the
       pages of a connection one after the other, and folds [f] over the
       nodes of each page, starting from [acc]. [query] is a document
@@ -418,7 +435,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ?compact:bool ->
     ?operation_name:string ->
     ?after:string ->
-    (string option -> ('items * Graphql_select.Connection.page_info) Graphql_select.Query.t) ->
+    (string option ->
+    ('items * Graphql_select.Connection.page_info) Graphql_select.Query.t) ->
     ('acc -> 'items -> 'acc Runner.Io.t) ->
     'acc ->
     ('acc, failure) result Runner.Io.t
@@ -563,7 +581,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ?operation_name:string ->
     ?batch:int ->
     ?cost:Graphql_select.Cost.t ->
-    ('k Graphql_select.Id.t list -> ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
+    ('k Graphql_select.Id.t list ->
+    ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
     'k Graphql_select.Id.t list ->
     ('a option, failure) result list Runner.Io.t
   (** [lookup client nodes ids] is the result of each ID of [ids], in

@@ -1,0 +1,5 @@
+# Modules that graphql-gen generates and the tests promote (github/
+# error_kind.ml is written by hand, but lives with them).
+test/graphql-selection/github/**
+test/generator/constructs/**
+test/generator/subset/**

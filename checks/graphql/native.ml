@@ -22,6 +22,11 @@ let () =
   Random.self_init ();
   let id = Printf.sprintf "%08x" (Random.bits ()) in
   let base_url = Sys.argv.(1) in
-  print_string (Lwt_main.run (C.run (M.Client.make ~base_url (Openapi_runner.Headers [])) ~id));
   print_string
-    (Lwt_main.run (CP.run (MP.Client.make ~base_url (Openapi_runner.Headers [])) ~now:Unix.gettimeofday ~id))
+    (Lwt_main.run
+       (C.run (M.Client.make ~base_url (Openapi_runner.Headers [])) ~id));
+  print_string
+    (Lwt_main.run
+       (CP.run
+          (MP.Client.make ~base_url (Openapi_runner.Headers []))
+          ~now:Unix.gettimeofday ~id))
