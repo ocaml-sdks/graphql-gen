@@ -36,3 +36,4 @@ type url = Url of string [@@unboxed]
 type thing_filter = [ `ThingFilter ] Graphql_select.Input.t
 type rename_input = [ `RenameInput ] Graphql_select.Input.t
 type event_filter = [ `EventFilter ] Graphql_select.Input.t
+type thing_ref = [ `ThingRef ] Graphql_select.Input.t

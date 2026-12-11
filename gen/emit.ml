@@ -693,10 +693,38 @@ let input_module ctx (t : full_type) =
   | Some columns -> filter_module ctx t columns
   | None ->
   let b = Buffer.create 1024 in
-  header b t "input object";
+  if t.one_of then
+    module_doc b
+      (join
+         [
+           Printf.sprintf
+             "The input object [%s], which takes exactly one of its fields (@oneOf): a function for each builds it."
+             t.name;
+           Option.value (md t.description) ~default:"";
+         ])
+  else header b t "input object";
   Buffer.add_string b "open Graphql_select\n\n";
   Printf.bprintf b "type t = %s\n" (phantom ctx t.name);
   let xs = args ctx ~avoid:[] t.input_fields in
+  if t.one_of then begin
+    (* @oneOf: exactly one field, which is not null. A function for each
+       field builds the object with it alone, rather than a make whose
+       optional arguments would let one pass none or two. *)
+    List.iter
+      (fun (x : arg) ->
+        item b
+          ~doc:
+            (join
+               [
+                 Printf.sprintf "[%s v] is the input object whose one field is [%s], set to [v]." x.label x.a.name;
+                 Option.value (md x.a.description) ~default:"";
+               ])
+          ~deprecation:None
+          (Printf.sprintf "let %s (v : %s) : t = Input.make [ Input.field %S %s v ]" x.label x.ty x.a.name x.codec))
+      xs;
+    Buffer.contents b
+  end
+  else
   let field (x : arg) =
     if x.required then Printf.sprintf "Input.field %S %s %s" x.a.name x.codec x.label
     else Printf.sprintf "Input.opt %S %s %s" x.a.name x.codec (value x)

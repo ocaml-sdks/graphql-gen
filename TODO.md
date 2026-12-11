@@ -15,8 +15,5 @@ graphql-gen. A finished item is deleted from this list:
 
 ## The generator
 
-- **`@oneOf` input objects** as variants. They are built with `make`
-  today, whose optional arguments do not say that exactly one must be
-  given.
 - **Type conditions on interfaces**: `on_<type>` exists only for object
   types, not for an interface that another one implements.

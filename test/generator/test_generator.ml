@@ -4,7 +4,7 @@
    (uint64 an int64, and a small [limit] an int), and it has a deprecated
    field, an interface, a union, an enum with lower-case values and one
    named Unknown, an order (ThingOrder), nested lists, a nesting input
-   object, names that would clash, and connections: one under the root, one deprecated, and one
+   object, a @oneOf input object, names that would clash, and connections: one under the root, one deprecated, and one
    under an object that the root cannot fetch, which has no [_paged]
    variant since the schema has no [node] field. *)
 
@@ -105,6 +105,22 @@ let () =
   print_request
     (Mutation.request
        (Mutation.rename ~input:Rename_input.(make ~id:(Id.of_string "t1") ~name:"new" () |> clear_note) Thing.name))
+
+(* A @oneOf input object (ThingRef): a function for each field, which
+   gives an object of that field alone, as an argument and inside another
+   input object. *)
+let () =
+  print_endline "== @oneOf inputs";
+  print_request (Query.request (Query.thing_by ~ref:(Thing_ref.id (Id.of_string "t1")) Thing.name));
+  print_request (Query.request (Query.thing_by ~ref:(Thing_ref.tags [ "a"; "b" ]) Thing.name));
+  print_request
+    (Mutation.request
+       (Mutation.rename
+          ~input:
+            (Rename_input.make ~id:(Id.of_string "t1") ~name:"new"
+               ~target:(Thing_ref.renamed (Rename_input.make ~id:(Id.of_string "t2") ~name:"old" ()))
+               ())
+          Thing.name))
 
 (* A connection of the root that may be null, page by page: null is an
    empty page, the last one. *)

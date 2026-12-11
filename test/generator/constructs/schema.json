@@ -375,6 +375,33 @@
        },
        "isDeprecated": false,
        "deprecationReason": null
+      },
+      {
+       "name": "thingBy",
+       "description": "A thing, by a key.",
+       "args": [
+        {
+         "name": "ref",
+         "description": null,
+         "type": {
+          "kind": "NON_NULL",
+          "name": null,
+          "ofType": {
+           "kind": "INPUT_OBJECT",
+           "name": "ThingRef",
+           "ofType": null
+          }
+         },
+         "defaultValue": null
+        }
+       ],
+       "type": {
+        "kind": "OBJECT",
+        "name": "Thing",
+        "ofType": null
+       },
+       "isDeprecated": false,
+       "deprecationReason": null
       }
      ],
      "inputFields": null,
@@ -715,7 +742,8 @@
       }
      ],
      "enumValues": null,
-     "possibleTypes": null
+     "possibleTypes": null,
+     "isOneOf": null
     },
     {
      "kind": "OBJECT",
@@ -1033,11 +1061,22 @@
         "ofType": null
        },
        "defaultValue": null
+      },
+      {
+       "name": "target",
+       "description": "Another way to name the thing.",
+       "type": {
+        "kind": "INPUT_OBJECT",
+        "name": "ThingRef",
+        "ofType": null
+       },
+       "defaultValue": null
       }
      ],
      "interfaces": null,
      "enumValues": null,
-     "possibleTypes": null
+     "possibleTypes": null,
+     "isOneOf": false
     },
     {
      "kind": "SCALAR",
@@ -1518,6 +1557,76 @@
       }
      ],
      "possibleTypes": null
+    },
+    {
+     "kind": "INPUT_OBJECT",
+     "name": "ThingRef",
+     "description": "A thing, by one of its keys.",
+     "fields": null,
+     "inputFields": [
+      {
+       "name": "id",
+       "description": "Its ID.",
+       "type": {
+        "kind": "SCALAR",
+        "name": "ID",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "name",
+       "description": null,
+       "type": {
+        "kind": "SCALAR",
+        "name": "string",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "kind",
+       "description": null,
+       "type": {
+        "kind": "ENUM",
+        "name": "Kind",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "renamed",
+       "description": "The thing that this renaming targets.",
+       "type": {
+        "kind": "INPUT_OBJECT",
+        "name": "RenameInput",
+        "ofType": null
+       },
+       "defaultValue": null
+      },
+      {
+       "name": "tags",
+       "description": null,
+       "type": {
+        "kind": "LIST",
+        "name": null,
+        "ofType": {
+         "kind": "NON_NULL",
+         "name": null,
+         "ofType": {
+          "kind": "SCALAR",
+          "name": "string",
+          "ofType": null
+         }
+        }
+       },
+       "defaultValue": null
+      }
+     ],
+     "interfaces": null,
+     "enumValues": null,
+     "possibleTypes": null,
+     "isOneOf": true
     }
    ],
    "directives": [

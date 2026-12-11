@@ -195,9 +195,16 @@ a decoding error that carries the field's path.
 - **Other custom scalars**, such as `URI`, `GitObjectID` and `HTML`, are
   types of their own with string conversions: `URI` is
   `Uri of string`.
-- **`@oneOf` input objects**, standard GraphQL that Shopify uses, are to
-  be a variant, `` [ `A of ... | `B of ... ] ``, rather than a `make`
-  with optional fields where passing two fails at run time.
+- **`@oneOf` input objects**, standard GraphQL that Shopify uses, take
+  exactly one of their fields. They have a function for each field,
+  which builds the object with that field alone, rather than a `make`
+  with optional fields, where passing two or none fails at run time:
+  `Product_identifier_input.handle "red-shirt"`. A variant,
+  `` [ `Id of ... | `Handle of ... ] ``, would say the same, but it
+  would be a type of `Types`, where an ID has to be of one type, while
+  a function takes any `_ Id.t`, as other arguments do. The object's
+  type stays an `Input.t`, so it goes wherever another input object
+  does, and `Input.make` still builds any object by hand.
 - **Input objects** are built by `make` functions with plain optional
   arguments, `?field:'a`, where omitting an argument leaves the field
   out.
@@ -770,7 +777,7 @@ What this asks of the design:
 2. **Generator.** A first version: `graphql-gen` writes the modules of
    GitHub's and Cloudflare's whole schemas, which compile, and the
    tests' GitHub types are generated. Measurements are under "Size".
-   Left to do: `@oneOf` inputs as variants, type conditions on
+   Left to do: type conditions on
    interfaces, a mode for a subset of the types, and the generated
    GitHub bindings' own repository.
 3. **Clients.** Mostly there: `Graphql_select_openapi` already runs over

@@ -49,6 +49,25 @@ mutation($input: RenameInput!) {
   }
 }
   $input = {"id":"t1","name":"new","note":null}
+== @oneOf inputs
+query($ref: ThingRef!) {
+  thingBy(ref: $ref) {
+    name
+  }
+}
+  $ref = {"id":"t1"}
+query($ref: ThingRef!) {
+  thingBy(ref: $ref) {
+    name
+  }
+}
+  $ref = {"tags":["a","b"]}
+mutation($input: RenameInput!) {
+  rename(input: $input) {
+    name
+  }
+}
+  $input = {"id":"t1","name":"new","target":{"renamed":{"id":"t2","name":"old"}}}
 == pages under the root
 query($first: Int) {
   allThings(first: $first) {

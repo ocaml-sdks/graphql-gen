@@ -28,7 +28,8 @@ First release. These packages were part of
   writes one module per type for `graphql-select`: phantom types, one
   value per field with its arguments, options where the schema allows
   `null`, enums as polymorphic variants with `` `Unknown ``, input
-  objects' `make` and `clear_<field>`, interfaces' and unions' type
+  objects' `make` and `clear_<field>`, and for `@oneOf` input objects,
+  which take exactly one field, a function for each field, interfaces' and unions' type
   conditions, Relay connections, descriptions as documentation and
   deprecations as alerts. A connection field has a variant that gives a
   `Page.t`, `<field>_paged`, under `Query` and under the objects that

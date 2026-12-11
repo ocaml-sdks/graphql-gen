@@ -12,7 +12,9 @@ JSON file with a `__schema` object, alone or as the `data` of a
 response. GitHub publishes one, and
 [octokit/graphql-schema](https://github.com/octokit/graphql-schema)
 keeps a copy as `schema.json`. For other APIs, send the standard
-introspection query.
+introspection query, with `isOneOf` among the fields of a type if the
+server has `@oneOf` input objects, as Shopify's do: without it, they
+look like other input objects.
 
 <!-- $MDX skip -->
 ```sh
@@ -134,6 +136,11 @@ optional unless the schema requires them. The values follow the schema:
 - **Input objects** have a `make` function, with one argument per field,
   and a `clear_<field>` function for each field that may be `null`, to
   send `null` rather than leave the field out.
+- **`@oneOf` input objects**, which take exactly one of their fields,
+  have a function for each field instead, which builds the object with
+  that field alone: Shopify's `productUpdate` names its product with
+  `Product_update_identifiers.handle "red-shirt"`, or `.id`, or
+  `.custom_id`, and the compiler sees to it that there is one.
 - **Other custom scalars** are types of their own over a string, such as
   `type uri = Uri of string`, with `of_string` and `to_string`.
 - **Interfaces and unions** have an `on_<type>` function for each type
@@ -291,9 +298,6 @@ allocates, and an enum's codec is built the first time it is used.
 
 ## Not done yet
 
-- **`@oneOf` input objects** are built with `make`, whose optional
-  arguments do not say that exactly one must be given. The design asks
-  for a variant.
 - **Deprecated enum values and arguments** carry no alert: OCaml has no
   place for one on a variant's case or a function's argument.
 - **Fragments on interfaces**: `on_<type>` exists only for object types,

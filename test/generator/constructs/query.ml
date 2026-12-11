@@ -88,6 +88,10 @@ include (
 let events ~(filter : Types.event_filter) : (string option list option, Types.query) Selection.t =
   Field.scalar "events" "string" Field.(list named) ~args:[ Field.arg "filter" "EventFilter!" Input.jsont filter ] Jsont.string
 
+(** A thing, by a key. *)
+let thing_by ~(ref : Types.thing_ref) (sel : ('a, Types.thing) Selection.t) : ('a option, Types.query) Selection.t =
+  Field.obj "thingBy" "Thing" Field.named ~args:[ Field.arg "ref" "ThingRef!" Input.jsont ref ] sel
+
 (** [all_things] page by page: the page after the cursor [after], with the query that gets the next one. See {!Page}. *)
 let all_things_paged ?first ?after (sel : ('a, Types.thing) Selection.t) : ('a Page.t, Types.query) Selection.t =
   Page.root (fun after -> Connection.or_empty (all_things ?first ?after (Connection.page sel))) after

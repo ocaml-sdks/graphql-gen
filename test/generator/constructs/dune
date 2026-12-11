@@ -8,7 +8,7 @@
 (rule
  (targets types.ml query.ml mutation.ml selection.ml id.ml kind.ml list_2.ml rename_input.ml search_result.ml
   shape.ml thing.ml thing_filter.ml thing_order.ml url.ml connection.ml page.ml locale.ml
-  event_filter.ml filter.ml order.ml
+  event_filter.ml filter.ml order.ml thing_ref.ml
   page_info.ml thing_connection.ml)
  (deps schema.json)
  (mode promote)
