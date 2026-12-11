@@ -435,13 +435,21 @@ style, unless `catch` makes it a value.
   error of the whole request on a single query is that query's error.
   The requests are sent one after another, since GitHub's secondary
   rate limits discourage concurrency.
-- **Splitting before sending** is not done yet. Three ceilings would
-  apply: GitHub's node limit, estimated from the `first` and `last`
-  arguments; the chunk size of `nodes(ids:)`, which is done; and a
-  complexity ceiling well below the node limit, because large queries
-  can time out with a 502 long before reaching it.
-  `rateLimit(dryRun: true)` returns a query's cost without running it,
-  against which to check the estimates.
+- **Splitting before sending.** A cost rule, `Graphql_select.Cost.t`,
+  estimates what a query costs from the printed document: each field's
+  cost is a function of its name, type, arguments and the cost of its
+  sub-selection, and type conditions add up or count the dearest. With a
+  rule, a request holds no more queries than its limit allows, by their
+  estimates, and a lookup's chunk of IDs is halved until it fits. There
+  are rules for GitHub's node limit, Shopify's 1,000 points and Linear's
+  complexity, each checked against the examples of the API's
+  documentation, or for Shopify, against its proxy's answers. An
+  estimate can be wrong either way, so a request that the server still
+  rejects is split as above; a query whose own estimate is over the
+  limit is sent alone rather than failed. A lower limit for GitHub
+  would keep large queries from timing out with a 502 before they reach
+  the node limit; `rateLimit(dryRun: true)` returns a query's cost
+  without running it, against which to check that.
 - **Rate limits.** An extra root selection added to every request, such
   as GitHub's `rateLimit`, would let a client track its remaining
   budget. That is not done either: the runners' retry rules read the
@@ -732,9 +740,10 @@ What this asks of the design:
   - *query decoration*, optional: GitHub adds `rateLimit`, and others add
     nothing;
   - *cost estimation and splitting*: GitHub's node count, Shopify's 1,000
-    points, Linear's complexity with its implicit page of 50 when `first`
-    is omitted, GitLab's complexity and query length, Cloudflare's scope
-    limits;
+    points and Linear's complexity, with its implicit page of 50 when
+    `first` is omitted, are done as `Graphql_select.Cost` rules; GitLab's
+    complexity and query length, and Cloudflare's scope limits, are
+    not;
   - *budget reading*: from decoded data for GitHub, from `extensions` for
     Shopify's `throttleStatus`, or from HTTP headers for Linear and
     Cloudflare, feeding pacing and backoff.
@@ -754,7 +763,7 @@ What this asks of the design:
 | --- | --- | --- |
 | PPX with embedded GraphQL | Queries pasted from the GitHub Explorer; types inferred per query; code only for what is used | Emits static text and per-query types, so queries cannot be merged at run time. The schema becomes a build-time input. No Merlin support inside the string. Adds a PPX dependency for every user. |
 | Dune rule over `.graphql` files | Same literal syntax, no PPX; output is ordinary modules | Sound, and compatible with this design if it targets `Selection.t`. Deferred, not rejected: it is layer 4. |
-| Haxl-style monad | Batching without effects; works on OCaml 4 | Bind silently ends a batch, and monadic style is heavier than direct style. The applicative `Query.t` already covers the single-request case. |
+| OCaml 5 effects for the executor | Direct style: a fetch looks like a function call | Needs OCaml 5, and effects turned on under js_of_ocaml and wasm_of_ocaml. The Haxl-style `Fetch` monad works everywhere, at the price of `let*`, which ends a round. |
 | Free-form query strings with hand-written decoders | No generated code | No type safety and no composition. |
 
 ### What selections give up
@@ -794,6 +803,6 @@ What this asks of the design:
 4. **Executor.** Mostly there: `Make.fetch` runs a `Fetch.t` in rounds
    over any runner, with batched lookups by ID, and `drain_all` and
    `Fetch.drain` get the next pages of many parents in one request. Left
-   to do: splitting a query before it is sent, with a provider policy,
-   and tracking rate limits.
+   to do: tracking rate limits, and adding a selection such as GitHub's
+   `rateLimit` to every request.
 5. **`.graphql` front-end.** Only if users ask for it.

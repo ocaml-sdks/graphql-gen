@@ -7,7 +7,10 @@ graphql-gen. A finished item is deleted from this list:
 
 ## The executor
 
-- **Splitting a query that would cost too much before it is sent**,
-  with a provider policy that says how each API counts the cost and
-  reports its rate limits, for `Make.fetch` and `drain_all`.
+- **Rate limits**: reading each API's remaining budget, from GitHub's
+  `rateLimit`, Shopify's `throttleStatus` or Linear's headers, to pace
+  `Make.fetch` and `drain_all`, and adding a selection such as
+  `rateLimit` to every request.
+- **Cost rules for GitLab**, by complexity and query length, if an SDK
+  needs them. Cloudflare limits each query by its scope instead.
 

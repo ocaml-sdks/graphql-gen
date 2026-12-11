@@ -66,7 +66,11 @@ First release. These packages were part of
   lookups of a selection in one `nodes` field, by the same rules as
   `drain_all`. `Fetch.drain` follows pages in rounds. It is a monad
   rather than OCaml 5's effects, so that it works on OCaml 4.14 and
-  under js_of_ocaml and wasm_of_ocaml with effects turned off. A runner's
+  under js_of_ocaml and wasm_of_ocaml with effects turned off.
+  `Graphql_select.Cost` estimates what a query costs by an API's rule,
+  with rules for GitHub's node limit, Shopify's points and Linear's
+  complexity; given one, `drain_all`, `fetch` and `lookup` keep each
+  request under its limit. A runner's
   `Make` sends a typed query with `query client q`, and a mutation with
   `mutation client m`.
   Queries are paced as reads, and mutations as mutations. With the pacing

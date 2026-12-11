@@ -762,6 +762,66 @@ module Page : sig
       The next page's query is [conn cursor]. *)
 end
 
+(** What a query costs, by an API's rule.
+
+    APIs limit what a single request may ask for: GitHub at 500,000
+    nodes, Shopify at 1,000 points, Linear at 10,000. A rule estimates a
+    query's cost before it is sent, from its fields and the page sizes of
+    its connections, so that [Graphql_select_openapi]'s batches stay under
+    the limit. It counts the document as printed: fields that merge count
+    once. An estimate can be wrong either way, since an API may give
+    fields costs of their own; the server's answer has the last word. *)
+module Cost : sig
+  type t
+  (** A rule, with the most that a request may cost. *)
+
+  type field = {
+    name : string;  (** The field's name. *)
+    type_name : string;  (** Its type's name, without [!] or [[]]. *)
+    args : (string * Jsont.json) list;  (** Its arguments, as sent. *)
+    leaf : bool;  (** Whether it is a scalar or an enum. *)
+  }
+  (** A field of a query, as a rule sees it. *)
+
+  val make : ?fragments:[ `Sum | `Max ] -> ?scale:int -> max:int -> (field -> sub:int -> int) -> t
+  (** [make ~max cost] is the rule whose fields cost [cost f ~sub], with
+      [sub] the cost of [f]'s sub-selection, 0 for a leaf; a selection
+      costs the sum of its fields, and of its type conditions, or the
+      dearest of them with [~fragments:`Max]. Costs are in units of
+      [1/scale] points, 1 by default, and a request is to cost at most
+      [max] units. Raises [Invalid_argument] if [scale] is below 1. *)
+
+  val github : ?max:int -> unit -> t
+  (** GitHub's node limit, 500,000 by default: each connection counts its
+      page size, [first] or [last], times the pages of the connections
+      around it, as GitHub's documentation computes it, and a lookup's
+      [nodes(ids:)] its IDs. Large queries can time out well below the
+      limit: a lower [max] makes smaller requests. *)
+
+  val shopify : ?max:int -> unit -> t
+  (** Shopify's requested cost of a query, 1,000 points at most by
+      default: an object 1 point, a scalar 0, a connection 2 points and
+      its nodes' cost times [max 1 (floor (2 ln first))], or 0 for a page
+      of 0, and of type conditions, the dearest. Shopify documents the
+      categories only; this formula is the one that its Admin API's
+      public proxy gave in December 2026. Some objects cost Shopify
+      nothing, such as a shop's address, so it estimates more, and the
+      Storefront API counts less. A mutation's root field costs 10 points
+      instead of 1, which this rule does not count. *)
+
+  val linear : ?max:int -> unit -> t
+  (** Linear's complexity, 10,000 points at most by default, as its
+      documentation gives it: a property 0.1 point, an object 1, and a
+      connection its page size, 50 by default, times its nodes' cost,
+      rounded up. *)
+
+  val estimate : t -> ('a, 'k) Selection.t -> int
+  (** [estimate t q] is what [q] costs by [t], in points, rounded up. *)
+
+  val limit : t -> int
+  (** [limit t] is the most that a request may cost by [t], in points. *)
+end
+
 (** Lookups of many objects by their ID.
 
     The type modules have, for each object type that [Query.node] can

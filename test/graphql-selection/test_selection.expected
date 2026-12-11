@@ -1154,3 +1154,50 @@ query($id: ID!, $after: String, $first: Int) {
   I_1: error: cannot decode: nodes: 1 values for 2 IDs
   I_2: error: cannot decode: nodes: 1 values for 2 IDs
   0 answers left
+==== Cost
+  GitHub, simple: 550
+  GitHub, complex: 22060
+  Linear, a user's id: 2
+  Linear, 50 issues by default: 66
+  Linear, 10 issues: 14
+  Shopify, a shop: 1
+  Shopify, 1 product: 3
+  Shopify, 10 products: 6
+  Shopify, 149 products: 12
+  Shopify, 250 products, two objects each: 35
+  Shopify, by edges: 6
+  Shopify, with pageInfo: 6
+  Shopify, nested: 26
+  Shopify, a page of 0: 2
+  Shopify, the same field twice: 6
+==== Cost: a request holds what the limit allows
+  estimates: 3, and 11 for the big one (limit 10)
+  (a request)
+  (a request)
+  (a request)
+  a, b, c, d, 0 issues; 0 answers left
+==== Cost: a lookup's IDs in halves
+== request
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+}
+  $ids = ["I_1"]
+== request
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+}
+  $ids = ["I_2","I_3"]
+  fetch: A, B, C
+  (a request)
+  (a request)
+  lookup: A, B, C

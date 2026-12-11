@@ -47,6 +47,8 @@ the repository's tests}.
 - {!Graphql_select.Error}: why a response does not give a value, such as
   a field that the server could not resolve.
 - {!Graphql_select.Field}: how to write the modules of an API's types.
+- {!Graphql_select.Cost}: what a query costs, by the rules of GitHub,
+  Shopify and Linear, or of another API.
 
 The {{:https://github.com/ocaml-sdks/graphql-gen#readme}README} shows how
 to send queries with graphql-select-openapi.

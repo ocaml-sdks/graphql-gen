@@ -498,6 +498,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ?compact:bool ->
     ?operation_name:string ->
     ?batch:int ->
+    ?cost:Graphql_select.Cost.t ->
     'a Graphql_select.Page.t list ->
     ('a list, failure) result list Runner.Io.t
   (** [drain_all client pages] is what {!drain} gives for each page of
@@ -523,10 +524,11 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       or 504), is split in two halves, which are sent again, down to a
       single query, whose failure is then its own. Other failures, such as
       a rate limit that outlasts the runner's retries, fail each query of
-      the request. A lower [batch] suits an API that limits the cost of a
-      request, such as Shopify, where each page counts for its size. The
-      requests are sent one after another. Raises [Invalid_argument] if
-      [batch] is below 1. *)
+      the request. With a rule, [cost], a request holds no more queries
+      than the rule's limit allows, by their estimates, so that an API that
+      limits the cost of a request, such as Shopify, does not reject it.
+      The requests are sent one after another. Raises [Invalid_argument]
+      if [batch] is below 1. *)
 
   val fetch :
     Runner.client ->
@@ -536,6 +538,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ?operation_name:string ->
     ?batch:int ->
     ?ids:int ->
+    ?cost:Graphql_select.Cost.t ->
     'a Fetch.t ->
     ('a, failure) result Runner.Io.t
   (** [fetch client t] runs [t], a round at a time, and gives its value or
@@ -545,7 +548,12 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       lookup's IDs, and those with other directives of the operation go
       apart. A group of lookups asks for up to [ids] IDs in a field, 100
       by default. The requests are sent one after another.
-      Raises [Invalid_argument] if [batch] or [ids] is below 1. *)
+      With a rule, [cost], a request holds no more queries than the
+      rule's limit allows, by their estimates, and a lookup's IDs are
+      halved until its field fits, so that a request is not rejected for
+      its cost before a query in it runs; a query whose own estimate is
+      over the limit is sent alone. Raises [Invalid_argument] if [batch]
+      or [ids] is below 1. *)
 
   val lookup :
     Runner.client ->
@@ -554,6 +562,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ?compact:bool ->
     ?operation_name:string ->
     ?batch:int ->
+    ?cost:Graphql_select.Cost.t ->
     ('k Graphql_select.Id.t list -> ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
     'k Graphql_select.Id.t list ->
     ('a option, failure) result list Runner.Io.t
@@ -570,6 +579,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       error, and [Error] when it gives an error, as for an ID that names no
       object, or an object of another type. A request that fails as a
       whole is split in two halves and sent again, as with {!drain_all},
-      and otherwise fails each of its IDs. The requests are sent one after
-      another. Raises [Invalid_argument] if [batch] is below 1. *)
+      and otherwise fails each of its IDs. With a rule, [cost], a chunk
+      that would cost more than its limit is halved before it is sent. The
+      requests are sent one after another. Raises [Invalid_argument] if
+      [batch] is below 1. *)
 end

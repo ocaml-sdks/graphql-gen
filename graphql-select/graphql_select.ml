@@ -996,6 +996,95 @@ let decode_plan plan (sel : (_, _) Selection.t) (reply : Jsont.json G.reply) =
       | exception Fail e -> Error e)
   | Some _ -> Error (`Decode ([], "data: not an object"))
 
+(* What a query costs, by an API's rule, counted on the document as
+   printed: the fields that merge count once. *)
+module Cost = struct
+  type field = { name : string; type_name : string; args : (string * Jsont.json) list; leaf : bool }
+  type t = { field : field -> sub:int -> int; fragments : [ `Sum | `Max ]; scale : int; max : int }
+
+  let make ?(fragments = `Sum) ?(scale = 1) ~max field =
+    if scale < 1 then invalid_arg "Graphql_select.Cost.make: scale < 1";
+    { field; fragments; scale; max }
+
+  (* [[Issue!]!] is [Issue]. *)
+  let type_name typ = String.of_seq (Seq.filter (fun c -> c <> '!' && c <> '[' && c <> ']') (String.to_seq typ))
+
+  let rec block_cost t block =
+    let fields, conds =
+      List.fold_left
+        (fun (fields, conds) -> function
+          | I_typename -> (fields, conds)
+          | I_cond (_, b) -> (fields, block_cost t b :: conds)
+          | I_group g ->
+              let sub = match g.block with Some b -> block_cost t b | None -> 0 in
+              let f =
+                {
+                  name = g.gname;
+                  type_name = type_name g.gtyp;
+                  args = List.map (fun a -> (a.a_name, a.a_value)) g.gargs;
+                  leaf = g.leaf;
+                }
+              in
+              (fields + t.field f ~sub, conds))
+        (0, []) (items block)
+    in
+    fields + match t.fragments with `Sum -> List.fold_left ( + ) 0 conds | `Max -> List.fold_left Stdlib.max 0 conds
+
+  let units t (sel : (_, _) Selection.t) =
+    let _, block = resolve ~merge:true sel.nodes in
+    block_cost t block
+
+  let estimate t sel =
+    let u = units t sel in
+    (u + t.scale - 1) / t.scale
+
+  let limit t = t.max / t.scale
+
+  (* The page size that a field asks for, from [first] or [last]. *)
+  let page (f : field) =
+    List.find_map
+      (fun (k, (v : Jsont.json)) ->
+        match (k, v) with ("first" | "last"), Number (n, _) -> Some (int_of_float n) | _ -> None)
+      f.args
+
+  let github ?(max = 500_000) () =
+    (* Nodes, as GitHub counts them against its limit of 500,000 a call:
+       each connection's page size, times the pages of the connections
+       around it. A lookup's [nodes(ids: ...)] counts its IDs as a page. *)
+    make ~max (fun f ~sub ->
+        match page f with
+        | Some n -> n * (1 + sub)
+        | None -> (
+            match (f.name, List.assoc_opt "ids" f.args) with
+            | "nodes", Some (Array (l, _)) -> List.length l * (1 + sub)
+            | _ -> sub))
+
+  let shopify ?(max = 1000) () =
+    (* Shopify's requested cost of a query, as its proxy reported it on
+       2026-12-11 (a mutation's root field costs 10 instead):
+       an object 1 point, a scalar 0, a connection 2 and, for its nodes,
+       their cost times about twice the logarithm of its page size; the
+       objects of a connection's [edges] and [pageInfo] cost nothing, and
+       of type conditions, the dearest counts. *)
+    make ~fragments:`Max ~max (fun f ~sub ->
+        if f.leaf then 0
+        else
+          match page f with
+          | Some n ->
+              let m = if n <= 0 then 0 else Stdlib.max 1 (int_of_float (Float.floor (2. *. Float.log (float_of_int n)))) in
+              2 + (m * sub)
+          | None -> (if f.name = "edges" || f.name = "pageInfo" then 0 else 1) + sub)
+
+  let linear ?(max = 10_000) () =
+    (* Linear's complexity, as its documentation gives it, in tenths: a
+       property 0.1, an object 1, and a connection its page size, 50 by
+       default, times its nodes'. *)
+    make ~scale:10 ~max:(max * 10) (fun f ~sub ->
+        if f.leaf then 1
+        else if String.ends_with ~suffix:"Connection" f.type_name then Option.value (page f) ~default:50 * sub
+        else 10 + sub)
+end
+
 module Root (M : sig
   type k
 

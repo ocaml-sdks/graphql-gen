@@ -260,7 +260,7 @@ module Make (Runner : R.RUNNER) = struct
      operation apart, [batch] to a request, and a request that fails as a
      whole, when one of its queries may be the cause, split in two and sent
      again, down to the halves of a single query that has them. *)
-  let send_batches client ?base_url ?path ?compact ?operation_name ~batch (items : item list) =
+  let send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch (items : item list) =
     let rec send group =
       let* r = run client (Query.batch_op ?base_url ?path ?compact ?operation_name (List.map (fun i -> i.q) group)) in
       match (r, group) with
@@ -280,13 +280,25 @@ module Make (Runner : R.RUNNER) = struct
           List.iter (fun i -> i.failed e) group;
           Runner.Io.return ()
     in
+    (* Up to [batch] queries to a request, and with a rule, as many as its
+       limit allows, by their estimates: one at least. *)
+    let estimate, limit =
+      match cost with
+      | None -> ((fun _ -> 0), max_int)
+      | Some c -> ((fun (i : item) -> S.Cost.estimate c i.q), S.Cost.limit c)
+    in
     let rec chunks = function
       | [] -> Runner.Io.return ()
       | l ->
-          let group = List.filteri (fun k _ -> k < batch) l and rest = List.filteri (fun k _ -> k >= batch) l in
+          let rec take n total acc = function
+            | (i, c) :: rest when n < batch && (n = 0 || total + c <= limit) -> take (n + 1) (total + c) (i :: acc) rest
+            | rest -> (List.rev acc, rest)
+          in
+          let group, rest = take 0 0 [] l in
           let* () = send group in
           chunks rest
     in
+    let chunks l = chunks (List.map (fun i -> (i, estimate i)) l) in
     (* A request for the queries of each set of directives of the
        operation: those of a country's prices apart from the others. *)
     let keyed = List.map (fun item -> (S.Query.directives_key item.q, item)) items in
@@ -297,7 +309,7 @@ module Make (Runner : R.RUNNER) = struct
         chunks (List.filter_map (fun (k', item) -> if k' = k then Some item else None) keyed))
       (Runner.Io.return ()) keys
 
-  let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10) (pages : _ S.Page.t list) =
+  let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10) ?cost (pages : _ S.Page.t list) =
     if batch < 1 then invalid_arg "Graphql_select_openapi.drain_all: batch < 1";
     let pages = Array.of_list pages in
     let n = Array.length pages in
@@ -328,7 +340,7 @@ module Make (Runner : R.RUNNER) = struct
               halves = None;
             }
           in
-          let* () = send_batches client ?base_url ?path ?compact ?operation_name ~batch (List.map item pending) in
+          let* () = send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch (List.map item pending) in
           rounds ()
     in
     rounds ()
@@ -338,7 +350,7 @@ module Make (Runner : R.RUNNER) = struct
      distinct IDs, [ids] to a [nodes] field, and its lookups, given the
      same IDs, merge into that field, each decoding it with its own
      selection. *)
-  let fetch client ?base_url ?path ?compact ?operation_name ?(batch = 10) ?(ids = 100) t =
+  let fetch client ?base_url ?path ?compact ?operation_name ?(batch = 10) ?(ids = 100) ?cost t =
     if batch < 1 then invalid_arg "Graphql_select_openapi.fetch: batch < 1";
     if ids < 1 then invalid_arg "Graphql_select_openapi.fetch: ids < 1";
     let round requests =
@@ -412,11 +424,20 @@ module Make (Runner : R.RUNNER) = struct
                    else Some (fun () -> (item (List.filteri (fun i _ -> i < n / 2) chunk), item (List.filteri (fun i _ -> i >= n / 2) chunk))));
               }
             in
-            List.map item
-              (chunks distinct))
+            (* A chunk whose lookups would cost more than the rule's limit,
+               in halves. *)
+            let rec fit chunk =
+              let it = item chunk in
+              match cost with
+              | Some c when List.length chunk > 1 && S.Cost.estimate c it.q > S.Cost.limit c ->
+                  let n = List.length chunk in
+                  fit (List.filteri (fun i _ -> i < n / 2) chunk) @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+              | _ -> [ it ]
+            in
+            List.concat_map fit (chunks distinct))
           (List.rev !order)
       in
-      send_batches client ?base_url ?path ?compact ?operation_name ~batch (queries @ lookups)
+      send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch (queries @ lookups)
     in
     let rec go = function
       | Fetch.Done v -> Runner.Io.return (Ok v)
@@ -427,7 +448,7 @@ module Make (Runner : R.RUNNER) = struct
     in
     go t
 
-  let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100) nodes ids =
+  let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100) ?cost nodes ids =
     if batch < 1 then invalid_arg "Graphql_select_openapi.lookup: batch < 1";
     (* Each ID once, in the order of its first occurrence. *)
     let seen = Hashtbl.create 64 in
@@ -458,10 +479,25 @@ module Make (Runner : R.RUNNER) = struct
           List.iter (fun id -> set id (Error e)) chunk;
           Runner.Io.return ()
     in
+    (* A chunk that would cost more than the rule's limit, in halves. *)
+    let rec fit chunk =
+      match cost with
+      | Some c when List.length chunk > 1 && S.Cost.estimate c (nodes chunk) > S.Cost.limit c ->
+          let n = List.length chunk in
+          fit (List.filteri (fun i _ -> i < n / 2) chunk) @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+      | _ -> [ chunk ]
+    in
     let rec chunks = function
       | [] -> Runner.Io.return (List.map (fun id -> Hashtbl.find results (S.Id.to_string id)) ids)
       | l ->
-          let* () = send (List.filteri (fun k _ -> k < batch) l) in
+          let* () =
+            List.fold_left
+              (fun acc c ->
+                let* () = acc in
+                send c)
+              (Runner.Io.return ())
+              (fit (List.filteri (fun k _ -> k < batch) l))
+          in
           chunks (List.filteri (fun k _ -> k >= batch) l)
     in
     chunks distinct

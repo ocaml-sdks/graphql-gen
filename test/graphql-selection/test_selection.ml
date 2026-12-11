@@ -1023,3 +1023,133 @@ let () =
       {|{"data":{"nodes":[{"__typename":"Issue","title":"C"}]}}|};
     ];
   fetch_lookups "fewer values than IDs" [ "I_1"; "I_2" ] [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ]
+
+(* Cost: the rules on the examples of the APIs' documentation, and on
+   Shopify's costs as its proxy reported them. Fields of any name, built
+   with Field: [conn] has a page size, the others none. *)
+let leaf name = S.Selection.map ignore (S.Field.scalar name "String" S.Field.named Jsont.json)
+
+let obj ?first ?(typ = "Thing") name subs =
+  S.Selection.map ignore
+    (S.Field.obj
+       ?args:(Option.map (fun n -> [ S.Field.arg "first" "Int" Jsont.int n ]) first)
+       name typ S.Field.named (S.Selection.list subs))
+
+let edges l = obj "edges" [ obj "node" l ]
+let nodes l = obj "nodes" l
+
+let () =
+  print_endline "==== Cost";
+  let cost title rule q expected =
+    let n = S.Cost.estimate rule q in
+    Printf.printf "  %s: %d%s\n" title n (if n = expected then "" else Printf.sprintf " (expected %d)" expected)
+  in
+  let github = S.Cost.github () and shopify = S.Cost.shopify () and linear = S.Cost.linear () in
+  (* GitHub's "Calculating nodes in a call". *)
+  cost "GitHub, simple" github
+    (obj "viewer"
+       [ obj ~first:50 "repositories" [ edges [ leaf "name"; obj ~first:10 "issues" [ leaf "totalCount"; edges [ leaf "title"; leaf "bodyHTML" ] ] ] ] ])
+    550;
+  let comments = obj ~first:10 "comments" [ edges [ leaf "bodyHTML" ] ] in
+  cost "GitHub, complex" github
+    (obj "viewer"
+       [
+         obj ~first:50 "repositories"
+           [
+             edges
+               [
+                 leaf "name";
+                 obj ~first:20 "pullRequests" [ edges [ leaf "title"; comments ] ];
+                 obj ~first:20 "issues" [ leaf "totalCount"; edges [ leaf "title"; leaf "bodyHTML"; comments ] ];
+               ];
+           ];
+         obj ~first:10 "followers" [ edges [ leaf "login" ] ];
+       ])
+    22_060;
+  (* Linear's "Understanding query complexity". *)
+  let issues ?first () = obj ?first ~typ:"IssueConnection" "createdIssues" [ nodes [ leaf "id"; leaf "title"; leaf "createdAt" ] ] in
+  cost "Linear, a user's id" linear (obj "user" [ leaf "id" ]) 2;
+  cost "Linear, 50 issues by default" linear (obj "user" [ issues () ]) 66;
+  cost "Linear, 10 issues" linear (obj "user" [ issues ~first:10 () ]) 14;
+  (* Shopify's Admin API, by its proxy. *)
+  let products ?(n = 10) l = obj ~first:n "products" [ nodes (leaf "title" :: l) ] in
+  cost "Shopify, a shop" shopify (obj "shop" [ leaf "name" ]) 1;
+  cost "Shopify, 1 product" shopify (products ~n:1 []) 3;
+  cost "Shopify, 10 products" shopify (products []) 6;
+  cost "Shopify, 149 products" shopify (products ~n:149 []) 12;
+  cost "Shopify, 250 products, two objects each" shopify (products ~n:250 [ obj "featuredMedia" [ leaf "id" ]; obj "seo" [ leaf "title" ] ]) 35;
+  cost "Shopify, by edges" shopify (obj ~first:10 "products" [ edges [ leaf "title" ] ]) 6;
+  cost "Shopify, with pageInfo" shopify (obj ~first:10 "products" [ nodes [ leaf "title" ]; obj "pageInfo" [ leaf "hasNextPage" ] ]) 6;
+  cost "Shopify, nested" shopify (products [ obj ~first:5 "variants" [ nodes [ leaf "title" ] ] ]) 26;
+  cost "Shopify, a page of 0" shopify (products ~n:0 []) 2;
+  (* Fields that merge count once. *)
+  cost "Shopify, the same field twice" shopify (S.Selection.list [ products []; products [] ]) 6
+
+(* Batches by cost: a rule that gives 3 points to a viewer's login and
+   the like, with a limit of 10, puts three of these queries in a
+   request, and the fourth in another; the big one, over the limit, goes
+   alone. *)
+let () =
+  print_endline "==== Cost: a request holds what the limit allows";
+  let rule = S.Cost.make ~max:10 (fun f ~sub -> if f.leaf then 1 else 2 + sub) in
+  let client =
+    Script.client ~quiet:true
+      [
+        {|{"data":{"viewer":{"login":"a"},"repository_1":{"name":"b"},"repository_2":{"name":"c"}}}|};
+        {|{"data":{"viewer":{"name":"d"}}}|};
+        {|{"data":{"repository":{"issues":{"nodes":[]}}}}|};
+      ]
+  in
+  let big =
+    Query.repository ~owner:"ocaml" ~name:"dune"
+      (Repository.issues ~first:5
+         (Connection.nodes
+            (let+ t = Issue.title and+ n = Issue.number and+ c = Issue.created_at and+ s = Issue.state and+ u = Issue.url in
+             (t, n, c, s, u))))
+  in
+  Printf.printf "  estimates: %d, and %d for the big one (limit %d)\n"
+    (S.Cost.estimate rule (Query.viewer User.login)) (S.Cost.estimate rule big) (S.Cost.limit rule);
+  match
+    Run_script.fetch ~cost:rule client
+      O.Fetch.(
+        let* ((a, b), (c, d)), e =
+          both
+            (both
+               (both (fetch (Query.viewer User.login)) (fetch (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name)))
+               (both (fetch (Query.repository ~owner:"ocaml" ~name:"opam" Repository.name)) (fetch (Query.viewer User.name))))
+            (fetch big)
+        in
+        return (a, b, c, d, e))
+  with
+  | Ok (a, b, c, d, e) ->
+      Printf.printf "  %s, %s, %s, %s, %d issues; %d answers left\n" a (Option.value b ~default:"-")
+        (Option.value c ~default:"-") (Option.value d ~default:"-")
+        (List.length (Option.value e ~default:[]))
+        (List.length client.answers)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* Lookups by cost: a rule that counts a lookup's IDs, with a limit of 2,
+   halves a chunk of three. *)
+let () =
+  print_endline "==== Cost: a lookup's IDs in halves";
+  let rule =
+    S.Cost.make ~max:2 (fun f ~sub ->
+        match List.assoc_opt "ids" f.args with Some (Jsont.Array (l, _)) -> List.length l * (1 + sub) | _ -> sub)
+  in
+  let ids = List.map Id.of_string [ "I_1"; "I_2"; "I_3" ] in
+  let answers () =
+    [
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"B"},{"__typename":"Issue","title":"C"}]}}|};
+    ]
+  in
+  let client = Script.client (answers ()) in
+  (match Run_script.fetch ~cost:rule client O.Fetch.(map_p (fun id -> fetch_node titles id) ids) with
+  | Ok l -> Printf.printf "  fetch: %s\n" (String.concat ", " (List.map (Option.value ~default:"-") l))
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  let client = Script.client ~quiet:true (answers ()) in
+  Printf.printf "  lookup: %s\n"
+    (String.concat ", "
+       (List.map
+          (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
+          (Run_script.lookup ~cost:rule client titles ids)))

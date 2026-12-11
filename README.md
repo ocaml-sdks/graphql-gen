@@ -157,6 +157,19 @@ let issues_and_titles client ids =
 Both go out in the same request, each under its own key. A failed fetch
 fails the whole, unless `Fetch.catch` makes it a value.
 
+APIs limit what a single request may ask for: GitHub at 500,000 nodes,
+Shopify at 1,000 points. `Graphql_select.Cost` estimates what a query
+costs by an API's rule, and given one, `fetch`, `drain_all` and `lookup`
+put no more queries in a request than its limit allows, and send fewer
+IDs to a lookup whose objects cost much. Here, GitHub's rule with a
+lower limit, since large queries can time out before they reach it:
+
+```ocaml
+let issues_and_titles' client ids =
+  Graphql.fetch client ~cost:(Graphql_select.Cost.github ~max:50_000 ())
+    Graphql_select_openapi.Fetch.(map_p (fun id -> fetch_node titles id) ids)
+```
+
 ## Documentation
 
 - [Generating the modules of a GraphQL API](doc/generator.md):
