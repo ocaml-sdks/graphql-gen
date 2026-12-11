@@ -949,3 +949,17 @@ query($after: String, $first: Int, $query: String!, $type: SearchType!, $country
   de, de 2
   plain, plain 2
   a mixed batch: Invalid_argument: Graphql_select.Query.prepare_batch: the queries have other directives of the operation
+== a type condition on an interface
+query($id: ID!) {
+  node(id: $id) {
+    __typename
+    ... on Starrable {
+      stargazerCount
+    }
+  }
+}
+  $id = "R_1"
+==   on a repository
+  ok: Some Some 3
+==   on an issue
+  ok: Some None

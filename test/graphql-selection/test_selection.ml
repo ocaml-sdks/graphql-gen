@@ -800,3 +800,14 @@ let () =
   (match S.Query.prepare_batch (List.map (fun (p : _ S.Page.t) -> Option.get p.next) pages) with
   | _ -> print_endline "  a mixed batch: built?!"
   | exception Invalid_argument m -> Printf.printf "  a mixed batch: Invalid_argument: %s\n" m)
+
+(* A type condition on an interface under another one: Node.on_starrable
+   selects the fields of Starrable on the nodes that implement it, a
+   repository, and gives None for an issue. *)
+let () =
+  let stars = Query.node ~id:(Id.of_string "R_1") (Node.on_starrable Starrable.stargazer_count) in
+  query "a type condition on an interface" stars;
+  let pp = pp_opt (pp_opt Format.pp_print_int) in
+  show pp "  on a repository" (O.Query.op stars)
+    {|{"data":{"node":{"__typename":"Repository","stargazerCount":3}}}|};
+  show pp "  on an issue" (O.Query.op stars) {|{"data":{"node":{"__typename":"Issue"}}}|}

@@ -106,6 +106,32 @@ let () =
     (Mutation.request
        (Mutation.rename ~input:Rename_input.(make ~id:(Id.of_string "t1") ~name:"new" () |> clear_note) Thing.name))
 
+(* A type condition on an interface (Shape) under a union whose members
+   implement it, or some of them: Some for a Thing, None for the others. *)
+let () =
+  print_endline "== a type condition on an interface, in a union";
+  let q =
+    Query.search ~text:"x"
+      (let+ sides = Search_result.on_shape Shape.sides and+ name = Search_result.on_thing Thing.name in
+       (sides, name))
+  in
+  print_request (Query.request q);
+  match
+    decode q
+      {|{"data":{"search":[{"__typename":"Thing","sides":4,"name":"four"},{"__typename":"List"},{"__typename":"Other"}]}}|}
+  with
+  | Error e -> Format.printf "failed: %a@." Graphql_select.Error.pp e
+  | Ok None -> print_endline "null"
+  | Ok (Some l) ->
+      List.iter
+        (function
+          | None -> print_endline "  null"
+          | Some (sides, name) ->
+              Printf.printf "  sides %s, name %s\n"
+                (match sides with Some n -> Int64.to_string n | None -> "-")
+                (Option.value name ~default:"-"))
+        l
+
 (* A @oneOf input object (ThingRef): a function for each field, which
    gives an object of that field alone, as an argument and inside another
    input object. *)

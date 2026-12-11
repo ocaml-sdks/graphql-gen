@@ -15,5 +15,3 @@ graphql-gen. A finished item is deleted from this list:
 
 ## The generator
 
-- **Type conditions on interfaces**: `on_<type>` exists only for object
-  types, not for an interface that another one implements.

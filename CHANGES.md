@@ -30,7 +30,8 @@ First release. These packages were part of
   `null`, enums as polymorphic variants with `` `Unknown ``, input
   objects' `make` and `clear_<field>`, and for `@oneOf` input objects,
   which take exactly one field, a function for each field, interfaces' and unions' type
-  conditions, Relay connections, descriptions as documentation and
+  conditions, on their object types and on the other interfaces that
+  these implement, Relay connections, descriptions as documentation and
   deprecations as alerts. A connection field has a variant that gives a
   `Page.t`, `<field>_paged`, under `Query` and under the objects that
   the root field `node` finds by their `id`, and these objects have a

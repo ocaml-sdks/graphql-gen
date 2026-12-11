@@ -165,7 +165,12 @@ ordinary recursive function.
   implements the interface, so `Issue.id` and `Repository.id` both
   exist.
 - **Type conditions** are `on_<type>` combinators that return an option:
-  `Node.on_issue : ('a, issue) t -> ('a option, node) t`.
+  `Node.on_issue : ('a, issue) t -> ('a option, node) t`. They exist for
+  the object types of an interface or union, and for the other
+  interfaces that some of these implement: `Node.on_closable` selects
+  the fields of `Closable` on the issues, pull requests and others that
+  have them. Such a condition gives `Some` for the object types that the
+  two share, which are listed in the generated code.
 - **Matching on a union** uses a `cases` combinator, with one optional
   argument per member and a mandatory `~other` function for the rest,
   since the server can add members.
@@ -777,8 +782,7 @@ What this asks of the design:
 2. **Generator.** A first version: `graphql-gen` writes the modules of
    GitHub's and Cloudflare's whole schemas, which compile, and the
    tests' GitHub types are generated. Measurements are under "Size".
-   Left to do: type conditions on
-   interfaces, a mode for a subset of the types, and the generated
+   Left to do: a mode for a subset of the types, and the generated
    GitHub bindings' own repository.
 3. **Clients.** Mostly there: `Graphql_select_openapi` already runs over
    every runner with the REST bindings' authentication, retries and

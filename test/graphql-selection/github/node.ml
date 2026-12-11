@@ -27,3 +27,11 @@ let on_repository (sel : ('a, Types.repository) Selection.t) : ('a option, t) Se
 
 (** [on_user sel] is [sel] on the objects of type [User], and [None] on the others. *)
 let on_user (sel : ('a, Types.user) Selection.t) : ('a option, t) Selection.t = Field.on "User" [ "User" ] sel
+
+(** [on_actor sel] is [sel] on the objects that implement [Actor], and [None] on the others. *)
+let on_actor (sel : ('a, Types.actor) Selection.t) : ('a option, t) Selection.t =
+  Field.on "Actor" [ "User" ] sel
+
+(** [on_starrable sel] is [sel] on the objects that implement [Starrable], and [None] on the others. *)
+let on_starrable (sel : ('a, Types.starrable) Selection.t) : ('a option, t) Selection.t =
+  Field.on "Starrable" [ "Repository" ] sel

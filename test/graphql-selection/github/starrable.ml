@@ -20,3 +20,7 @@ let viewer_has_starred : (bool, t) Selection.t =
 
 (** [on_repository sel] is [sel] on the objects of type [Repository], and [None] on the others. *)
 let on_repository (sel : ('a, Types.repository) Selection.t) : ('a option, t) Selection.t = Field.on "Repository" [ "Repository" ] sel
+
+(** [on_node sel] is [sel] on the objects that implement [Node], and [None] on the others. *)
+let on_node (sel : ('a, Types.node) Selection.t) : ('a option, t) Selection.t =
+  Field.on "Node" [ "Repository" ] sel

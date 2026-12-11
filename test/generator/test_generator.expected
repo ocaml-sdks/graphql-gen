@@ -49,6 +49,22 @@ mutation($input: RenameInput!) {
   }
 }
   $input = {"id":"t1","name":"new","note":null}
+== a type condition on an interface, in a union
+query($text: string!) {
+  search(text: $text) {
+    __typename
+    ... on Shape {
+      sides
+    }
+    ... on Thing {
+      name
+    }
+  }
+}
+  $text = "x"
+  sides 4, name four
+  sides -, name -
+  sides -, name -
 == @oneOf inputs
 query($ref: ThingRef!) {
   thingBy(ref: $ref) {

@@ -70,7 +70,8 @@ The root of mutations is written only if the list names it, or
 something reaches it.
 
 A union's or an interface's other types are not followed: the union
-then has an `on_<type>` function only for the types written. A type or
+then has an `on_<type>` function only for the types and interfaces
+written. A type or
 a field that the schema does not have is an error, so the list stays in
 step with the schema.
 
@@ -144,7 +145,14 @@ optional unless the schema requires them. The values follow the schema:
 - **Other custom scalars** are types of their own over a string, such as
   `type uri = Uri of string`, with `of_string` and `to_string`.
 - **Interfaces and unions** have an `on_<type>` function for each type
-  that implements them, and unions a `cases` function.
+  that implements them, and unions a `cases` function. They also have
+  one for each interface that some of their types implement, other than
+  those that the interface itself implements:
+  `Node.on_uniform_resource_locatable Uniform_resource_locatable.url`
+  gives the URL of a node that has one, an issue or a repository, and
+  `None` for a label. In Shopify's Storefront API,
+  `Node.on_has_metafields` reads the metafields of whatever object an ID
+  names.
 - **Connections**, the types with Relay's `nodes` and `pageInfo`, are
   `Graphql_select.connection` types, so `Connection.nodes` and
   `Connection.page_info` apply to them.
@@ -262,7 +270,9 @@ of `Graphql_select.Query`.
 The modules of a whole schema are many, and compiling them takes a
 while. These are the numbers for GitHub's schema, Cloudflare's Analytics
 schema, and the part of Cloudflare's that the keep list above names,
-natively, on an 8-core machine:
+natively, on an 8-core machine. They were measured before type
+conditions on interfaces, which add about a twentieth to GitHub's
+lines and nothing to Cloudflare's, which has no interfaces:
 
 | | GitHub | Cloudflare | Cloudflare, kept part |
 |---|---|---|---|
@@ -300,5 +310,3 @@ allocates, and an enum's codec is built the first time it is used.
 
 - **Deprecated enum values and arguments** carry no alert: OCaml has no
   place for one on a variant's case or a function's argument.
-- **Fragments on interfaces**: `on_<type>` exists only for object types,
-  not for an interface that another one implements.

@@ -414,6 +414,17 @@ let header b (t : full_type) what =
 let possible ctx (t : full_type) =
   List.filter (fun n -> Hashtbl.mem ctx.names n && kind ctx n = Object) t.possible_types
 
+(* The kept interfaces, other than [t] and those that [t] implements,
+   that some of [t]'s object types implement: those on which a type
+   condition under [t] is valid and selects fields that [t] lacks. *)
+let interfaces_of ctx (t : full_type) =
+  List.filter
+    (fun (i : full_type) ->
+      i.kind = Interface && i.name <> t.name && Hashtbl.mem ctx.names i.name
+      && (not (List.mem i.name t.interfaces))
+      && List.exists (fun p -> List.mem p t.possible_types) i.possible_types)
+    ctx.schema.types
+
 let type_module ctx (t : full_type) =
   let b = Buffer.create 4096 in
   let what = match t.kind with Interface -> "interface" | Union -> "union" | _ -> "object type" in
@@ -423,7 +434,7 @@ let type_module ctx (t : full_type) =
     List.filter (fun (f : field) -> not (conn && (f.name = "nodes" || f.name = "pageInfo"))) t.fields
   in
   let possible = possible ctx t in
-  if fields <> [] || possible <> [] then Buffer.add_string b "open Graphql_select\n\n";
+  if fields <> [] || possible <> [] || interfaces_of ctx t <> [] then Buffer.add_string b "open Graphql_select\n\n";
   Printf.bprintf b "type t = %s\n" (phantom ctx t.name);
   if conn then
     Buffer.add_string b "(* [nodes] and [pageInfo] are Connection's: [Connection.nodes], [Connection.page_info]. *)\n";
@@ -456,6 +467,25 @@ let type_module ctx (t : full_type) =
         (Printf.sprintf "let %s (sel : ('a, %s) Selection.t) : ('a option, t) Selection.t = Field.on %S [ %S ] sel" name
            (phantom ctx p) p p))
     possible;
+  (* Type conditions on the interfaces that some of these objects
+     implement, other than those that [t] implements itself, whose fields
+     it has. An object here is of one of [t]'s types, so they give [Some]
+     for those that implement the interface, kept or not. *)
+  List.iter
+    (fun (i : full_type) ->
+      let name = uniq !used ("on_" ^ N.value_name i.name) in
+      used := name :: !used;
+      item b
+        ~doc:
+          (Some
+             (Printf.sprintf "[%s sel] is [sel] on the objects that implement [%s], and [None] on the others." name
+                i.name))
+        ~deprecation:None
+        (Printf.sprintf "let %s (sel : ('a, %s) Selection.t) : ('a option, t) Selection.t =\n  Field.on %S [ %s ] sel"
+           name (phantom ctx i.name) i.name
+           (String.concat "; "
+              (List.map (Printf.sprintf "%S") (List.filter (fun p -> List.mem p t.possible_types) i.possible_types)))))
+    (interfaces_of ctx t);
   if t.kind = Union && possible <> [] then (
     let name = uniq !used "cases" in
     let labels = ref [ "other" ] in

@@ -23,3 +23,7 @@ let url : (Types.uri, t) Selection.t =
 
 (** [on_user sel] is [sel] on the objects of type [User], and [None] on the others. *)
 let on_user (sel : ('a, Types.user) Selection.t) : ('a option, t) Selection.t = Field.on "User" [ "User" ] sel
+
+(** [on_node sel] is [sel] on the objects that implement [Node], and [None] on the others. *)
+let on_node (sel : ('a, Types.node) Selection.t) : ('a option, t) Selection.t =
+  Field.on "Node" [ "User" ] sel
