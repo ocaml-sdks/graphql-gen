@@ -751,6 +751,29 @@ module Page : sig
       The next page's query is [conn cursor]. *)
 end
 
+(** Lookups of many objects by their ID.
+
+    The type modules have, for each object type that [Query.node] can
+    find, a function [lookup] that selects some objects of that type by
+    their IDs, through the root field [nodes(ids: [ID!]!)]. For example,
+    with GitHub's schema, the titles of some issues:
+    {[
+      Issue.lookup Issue.title [ Id.of_string "I_kwDOAvmw1s5abc"; Id.of_string "I_kwDOAvmw1s5def" ]
+    ]}
+    [Graphql_select_openapi.Make.lookup] sends such queries, with the IDs
+    in chunks. *)
+module Lookup : sig
+  val nodes :
+    typename:string -> ('a, 'k) Selection.t -> 'k Id.t list -> (('a option, Error.t) result list, query) Selection.t
+  (** [nodes ~typename sel ids] selects [sel] on the objects of the type
+      [typename] whose IDs are [ids], in order, with
+      [nodes(ids: ...) { ... on typename { ... } }]. Each ID gives its
+      own result: [Ok (Some v)], or [Ok None] when [nodes] gives [null]
+      without an error, as for an object that has gone, or [Error] when it
+      gives [null] with an error, when the object is of another type than
+      [typename], or when its value does not decode. *)
+end
+
 (** {1 Defining fields}
 
     The modules of an API's types define their fields with these

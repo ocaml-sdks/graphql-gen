@@ -209,4 +209,43 @@ module Make (Runner : R.RUNNER) = struct
           rounds ()
     in
     rounds ()
+
+  let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100) nodes ids =
+    if batch < 1 then invalid_arg "Graphql_select_openapi.lookup: batch < 1";
+    (* Each ID once, in the order of its first occurrence. *)
+    let seen = Hashtbl.create 64 in
+    let distinct =
+      List.filter
+        (fun id ->
+          let k = S.Id.to_string id in
+          (not (Hashtbl.mem seen k)) && (Hashtbl.add seen k (); true))
+        ids
+    in
+    let results = Hashtbl.create 64 in
+    let set id r = Hashtbl.replace results (S.Id.to_string id) r in
+    let rec send chunk =
+      let* r = query client ?base_url ?path ?compact ?operation_name (nodes chunk) in
+      match r with
+      | Ok l when List.length l = List.length chunk ->
+          List.iter2 (fun id r -> set id (Result.map_error (fun e -> (e :> failure)) r)) chunk l;
+          Runner.Io.return ()
+      | Ok l ->
+          let e = `Decode ([], Printf.sprintf "nodes: %d values for %d IDs" (List.length l) (List.length chunk)) in
+          List.iter (fun id -> set id (Error e)) chunk;
+          Runner.Io.return ()
+      | Error e when List.length chunk > 1 && split_on e ->
+          let half = List.length chunk / 2 in
+          let* () = send (List.filteri (fun k _ -> k < half) chunk) in
+          send (List.filteri (fun k _ -> k >= half) chunk)
+      | Error e ->
+          List.iter (fun id -> set id (Error e)) chunk;
+          Runner.Io.return ()
+    in
+    let rec chunks = function
+      | [] -> Runner.Io.return (List.map (fun id -> Hashtbl.find results (S.Id.to_string id)) ids)
+      | l ->
+          let* () = send (List.filteri (fun k _ -> k < batch) l) in
+          chunks (List.filteri (fun k _ -> k >= batch) l)
+    in
+    chunks distinct
 end

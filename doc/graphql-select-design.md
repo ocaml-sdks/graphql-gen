@@ -320,7 +320,7 @@ queries with `and+` gives one query, and so one request.
 The executor does not exist yet, but some of what it builds on does, and
 the subsections below say which: `Make.drain_all` already batches the
 next pages of many connections by the rules of fault isolation and
-splitting. The **executor** is to send queries in
+splitting, and `Make.lookup` gets objects by their IDs in chunks. The **executor** is to send queries in
 **rounds**: everything that is independent goes out as one request, and
 a fetch that depends on earlier results waits for the next round, as in
 Haxl.
@@ -386,7 +386,10 @@ map_p (fun i -> fetch_node i.id comments) bugs   (* round 2: one request *)
 - **Lookups by ID.** `fetch_node` calls are grouped by the syntax tree of
   their selection, which is plain data and can be hashed. Decoders are
   not compared. Each group becomes one aliased `nodes(ids:)` field, and
-  all groups travel in the same request.
+  all groups travel in the same request. `Make.lookup` does it already
+  for one selection: the generated `Issue.lookup sel ids` selects `sel`
+  on the issues of `ids`, through `nodes`, and each node is decoded on
+  its own, so that a missing one fails its own ID only.
 - **Deduplication within a group only.** Duplicate IDs are removed
   inside a group. The same ID looked up with two different selections
   appears once in each group, which keeps the two callers isolated.

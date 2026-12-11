@@ -153,6 +153,11 @@ optional unless the schema requires them. The values follow the schema:
   with connections but without `node`, such as Linear's or GitLab's, has
   variants under `Query` only. So does a keep list that leaves out the
   field `node` of `Query`. Deprecated connection fields have none.
+- **Lookups by ID.** The same objects have a function `lookup`, when
+  the root has `nodes(ids: [ID!]!)`, as GitHub's and Shopify's do:
+  `Issue.lookup sel ids` selects `sel` on the issues whose IDs are
+  `ids`, with a result for each ID. `Graphql_select_openapi.Make.lookup`
+  sends it with the IDs in chunks.
 - **Filters**, with the `cloudflare` profile. A dataset's filter has a
   field for each column, such as `date`, and one for each comparison of
   it, `date_geq`, `date_in` and so on, a hundred or more in all, with

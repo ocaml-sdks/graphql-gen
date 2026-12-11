@@ -651,3 +651,48 @@ query($id: ID!, $after: String, $first: Int) {
   (a request)
   #1: a
   0 answers left
+==== four IDs, one of them twice, two to a request
+== request
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+}
+  $ids = ["I_1","I_2"]
+== request
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+}
+  $ids = ["I_3","I_4"]
+  I_1: A
+  I_2: error: null at nodes.1:
+                Could not resolve to a node with the global id of 'I_2' (NOT_FOUND) at nodes.1
+  I_1: A
+  I_3: error: cannot decode at nodes.0: PullRequest is not a Issue
+  I_4: none
+  0 answers left
+==== a rejected request, split
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  I_1: A
+  I_2: B
+  I_3: C
+  0 answers left
+==== fewer values than IDs
+  (a request)
+  I_1: error: cannot decode: nodes: 1 values for 2 IDs
+  I_2: error: cannot decode: nodes: 1 values for 2 IDs
+  0 answers left
+==== no IDs
+  0 answers left

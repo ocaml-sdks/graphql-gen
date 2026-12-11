@@ -560,6 +560,9 @@ module _ = struct
 
   let all_labels client (issues : (int * string Graphql_select.Page.t) list) =
     Runner.Io.map (List.combine (List.map fst issues)) (Run.drain_all client (List.map snd issues))
+
+  let some_titles = Issue.lookup Issue.title [ Id.of_string "I_kwDOAvmw1s5abc"; Id.of_string "I_kwDOAvmw1s5def" ]
+  let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
 end
 
 (* Batches (Graphql_select.Query.prepare_batch): queries that do not
@@ -653,3 +656,35 @@ let () =
       Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_3" [ "f" ] ~next:(false, "N2"));
     ];
   drain_all ~quiet:true "nothing to drain" [ three_issues [ ([ "a" ], (false, "L1")) ] ]
+
+(* lookup: objects by their IDs, in chunks of [batch]. *)
+let lookup ?quiet ?batch title ids answers =
+  Printf.printf "==== %s\n" title;
+  let client = Script.client ?quiet answers in
+  let ids = List.map Id.of_string ids in
+  List.iter2
+    (fun id -> function
+      | Ok (Some t) -> Printf.printf "  %s: %s\n" (Id.to_string id) t
+      | Ok None -> Printf.printf "  %s: none\n" (Id.to_string id)
+      | Error e -> Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
+    ids
+    (Run_script.lookup ?batch client (Issue.lookup Issue.title) ids);
+  Printf.printf "  %d answers left\n" (List.length client.answers)
+
+let () =
+  lookup ~batch:2 "four IDs, one of them twice, two to a request" [ "I_1"; "I_2"; "I_1"; "I_3"; "I_4" ]
+    [
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},null]},
+         "errors":[{"type":"NOT_FOUND","path":["nodes",1],"message":"Could not resolve to a node with the global id of 'I_2'"}]}|};
+      {|{"data":{"nodes":[{"__typename":"PullRequest"},null]}}|};
+    ];
+  lookup ~quiet:true ~batch:3 "a rejected request, split" [ "I_1"; "I_2"; "I_3" ]
+    [
+      {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|};
+      {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"B"}]}}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"C"}]}}|};
+    ];
+  lookup ~quiet:true "fewer values than IDs" [ "I_1"; "I_2" ] [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ];
+  lookup ~quiet:true "no IDs" [] []

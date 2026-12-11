@@ -67,3 +67,7 @@ let url : (Types.uri, t) Selection.t =
  {- [first]: Returns the first {e n} elements from the list.}} *)
 let labels_paged ?after ?first (sel : ('a, Types.label) Selection.t) : ('a Page.t, t) Selection.t =
   Page.field ~typename:"Issue" (fun after -> Connection.or_empty (labels ?after ?first (Connection.page sel))) after
+
+(** [lookup sel ids] is [sel] on the objects of type [Issue] whose IDs are [ids], through the root field [nodes], with a result for each ID, in order: [Ok None] for an ID that [nodes] gives [null] for without an error. It is graphql-select's [Lookup.nodes]. *)
+let lookup (sel : ('a, t) Selection.t) (ids : t Id.t list) : (('a option, Error.t) result list, Types.query) Selection.t =
+  Lookup.nodes ~typename:"Issue" sel ids

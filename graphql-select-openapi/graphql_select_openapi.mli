@@ -427,4 +427,30 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       request, such as Shopify, where each page counts for its size. The
       requests are sent one after another. Raises [Invalid_argument] if
       [batch] is below 1. *)
+
+  val lookup :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    ?batch:int ->
+    ('k Graphql_select.Id.t list -> ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
+    'k Graphql_select.Id.t list ->
+    ('a option, failure) result list Runner.Io.t
+  (** [lookup client nodes ids] is the result of each ID of [ids], in
+      order, from the queries [nodes chunk], where [nodes] is the [lookup]
+      of a type module, such as [Issue.lookup sel], and [chunk] up to
+      [batch] IDs of [ids], 100 by default, which is the most that
+      GitHub's [nodes] takes. Each ID is asked for once, however often it
+      comes in [ids]. For example, the titles of some issues:
+      {[
+        let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
+      ]}
+      An ID gives [Ok None] when [nodes] gives [null] for it without an
+      error, and [Error] when it gives an error, as for an ID that names no
+      object, or an object of another type. A request that fails as a
+      whole is split in two halves and sent again, as with {!drain_all},
+      and otherwise fails each of its IDs. The requests are sent one after
+      another. Raises [Invalid_argument] if [batch] is below 1. *)
 end

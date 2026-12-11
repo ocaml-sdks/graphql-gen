@@ -22,7 +22,7 @@ let reserved_types =
 let filter_modules = [ "Filter"; "Order" ]
 
 let reserved_modules =
-  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Id"; "Field"; "Input"; "Scalar"; "Response";
+  [ "Types"; "Query"; "Mutation"; "Selection"; "Connection"; "Page"; "Lookup"; "Id"; "Field"; "Input"; "Scalar"; "Response";
     "Error"; "Request"; "Graphql_select"; "Jsont"; "Ptime"; "Stdlib"; "Option"; "List"; "String"; "Int"; "Int32";
     "Int64"; "Float"; "Bool"; "Fun"; "Format"; "Printf"; "Array"; "Seq"; "Result"; "Char"; "Bytes"; "Buffer";
     "Hashtbl"; "Map"; "Set"; "Lazy"; "Printexc"; "Sys"; "Unit"; "Uchar"; "Obj"; "Gc"; "Either"; "Atomic"; "Domain";
@@ -338,6 +338,21 @@ let node_interface ctx =
           Some i
       | _ -> None)
 
+(* Whether the root has [nodes(ids: [ID!]!): [I]!], with [I] the interface
+   of [node]: then the objects that [node] finds have a [lookup] by IDs. *)
+let nodes_field ctx =
+  match (Option.bind ctx.schema.query (Hashtbl.find_opt ctx.types), node_interface ctx) with
+  | Some q, Some i ->
+      List.exists
+        (fun (f : field) ->
+          f.name = "nodes" && f.deprecated = None
+          && (match f.args with
+             | [ { name = "ids"; typ = Non_null (List (Non_null (Named "ID"))); _ } ] -> true
+             | _ -> false)
+          && f.typ = Non_null (List (Named i)))
+        q.fields
+  | _ -> false
+
 let refetchable ctx (t : full_type) =
   t.kind = Object
   && (match node_interface ctx with Some i -> List.mem i t.interfaces | None -> false)
@@ -414,6 +429,23 @@ let type_module ctx (t : full_type) =
     Buffer.add_string b "(* [nodes] and [pageInfo] are Connection's: [Connection.nodes], [Connection.page_info]. *)\n";
   let used = ref [] in
   emit_fields ctx b ~self:"t" ~used ~paged:(refetchable ctx t) ~parent:(Some t.name) fields;
+  if refetchable ctx t && nodes_field ctx then begin
+    let name = uniq !used "lookup" in
+    used := name :: !used;
+    item b
+      ~doc:
+        (Some
+           (Printf.sprintf
+              "[%s sel ids] is [sel] on the objects of type [%s] whose IDs are [ids], through the root field \
+               [nodes], with a result for each ID, in order: [Ok None] for an ID that [nodes] gives [null] \
+               for without an error. It is graphql-select's [Lookup.nodes]."
+              name t.name))
+      ~deprecation:None
+      (Printf.sprintf
+         "let %s (sel : ('a, t) Selection.t) (ids : t Id.t list) : (('a option, Error.t) result list, Types.query) \
+          Selection.t =\n  Lookup.nodes ~typename:%S sel ids"
+         name t.name)
+  end;
   List.iter
     (fun p ->
       let name = uniq !used ("on_" ^ N.value_name p) in

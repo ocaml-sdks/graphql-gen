@@ -7,10 +7,11 @@ graphql-gen. A finished item is deleted from this list:
 
 ## The executor
 
-- **`map_p`**, lookups by ID (`fetch_node`, batched with `nodes`), and
-  the splitting of a query that would cost too much, with a provider
-  policy that says how each API counts the cost and reports its rate
-  limits.
+- **`map_p`**, and lookups by ID inside it (`fetch_node`, grouped by
+  selection into `nodes` fields of one request, as `Make.lookup` does
+  for one selection), and the splitting of a query that would cost too
+  much before it is sent, with a provider policy that says how each API
+  counts the cost and reports its rate limits.
 
 ## The generator
 

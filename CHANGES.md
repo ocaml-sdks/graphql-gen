@@ -32,7 +32,8 @@ First release. These packages were part of
   conditions, Relay connections, descriptions as documentation and
   deprecations as alerts. A connection field has a variant that gives a
   `Page.t`, `<field>_paged`, under `Query` and under the objects that
-  the root field `node` finds by their `id`. Profiles map the custom scalars of GitHub,
+  the root field `node` finds by their `id`, and these objects have a
+  `lookup` of many by their IDs, through the root field `nodes`. Profiles map the custom scalars of GitHub,
   of Cloudflare's Analytics API and of Shopify's Admin API, and say which integers are small enough
   for an `int`, by name: page sizes, and with GitHub's, every integer but
   ids, sizes in bytes and amounts in cents. `--keep` writes only the types that a
@@ -48,7 +49,9 @@ First release. These packages were part of
   (`fold_pages`, and `fold_next` and `drain` for a `Page.t`).
   `drain_all` drains many pages at once, with the next pages of a round
   in one request (`Graphql_select.Query.prepare_batch`), each query's
-  failure its own, and a request that the server rejects split in two. A runner's
+  failure its own, and a request that the server rejects split in two.
+  `lookup` gets objects by their IDs, each once, in chunks of up to 100,
+  with a result for each ID. A runner's
   `Make` sends a typed query with `query client q`, and a mutation with
   `mutation client m`.
   Queries are paced as reads, and mutations as mutations. With the pacing

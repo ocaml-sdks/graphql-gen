@@ -1046,3 +1046,36 @@ module Page = struct
       (fun (items, info) -> { items; next = Option.map (fun c -> root conn (Some c)) (next_cursor after info) })
       (conn after)
 end
+
+module Lookup = struct
+  (* [[Node]!], each element read on its own: a node that is null with an
+     error, or that does not decode, fails its own lookup only. *)
+  let each : ('a, ('a option, Error.t) result list) Field.typ =
+    {
+      wrap = (fun s -> "[" ^ s ^ "]!");
+      dec =
+        (fun f env rp (j : Jsont.json) ->
+          match j with
+          | Array (l, _) ->
+              List.mapi
+                (fun i (x : Jsont.json) ->
+                  let rp = G.Index i :: rp in
+                  try
+                    match x with
+                    | Null _ ->
+                        null env rp;
+                        Ok None
+                    | _ -> Ok (Some (f env rp x))
+                  with Fail e -> Error e)
+                l
+          | Null _ ->
+              null env rp;
+              raise (Fail (`Null (List.rev rp)))
+          | _ -> Selection.fail rp "not a list");
+    }
+
+  let nodes ~typename sel ids =
+    Field.obj "nodes" "Node" each
+      ~args:[ Field.arg "ids" "[ID!]!" (Jsont.list Id.jsont) ids ]
+      (Selection.required (Field.on typename [ typename ] sel))
+end
