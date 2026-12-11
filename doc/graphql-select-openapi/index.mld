@@ -62,6 +62,9 @@ exception [Openapi_runner.Error].
 - {!Graphql_select_openapi.Make}: runs these operations with any runner,
   and follows the pages of a {b connection}, the way many GraphQL APIs
   return a long list.
+- {!Graphql_select_openapi.Fetch}: queries that depend on each other's
+  results, which {!Graphql_select_openapi.Make.fetch} runs in rounds,
+  with the independent ones of a round in one request.
 - {!Graphql_select_openapi.classify}: the rate limits that GraphQL APIs
   report in a response with status 200.
 

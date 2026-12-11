@@ -90,6 +90,97 @@ let result = function
   | Ok (Error (#S.Error.t as e)) -> Error (e :> failure)
   | Error e -> Error (failure e)
 
+(* Fetches, in rounds. A computation is done, failed, or blocked on the
+   requests of a round, with what follows once their results are in. *)
+module Fetch = struct
+  type request =
+    | Query : 'a S.Query.t * (('a, failure) result -> unit) -> request
+    | Node : {
+        key : string;
+        nodes : 'k S.Id.t list -> (('a option, S.Error.t) result list, S.query) S.Selection.t;
+        id : 'k S.Id.t;
+        give : ('a option, failure) result -> unit;
+      }
+        -> request
+
+  type 'a t = Done of 'a | Failed of failure | Blocked of request list * (unit -> 'a t)
+
+  let return v = Done v
+  let fail e = Failed e
+
+  let rec map f = function
+    | Done v -> Done (f v)
+    | Failed e -> Failed e
+    | Blocked (r, k) -> Blocked (r, fun () -> map f (k ()))
+
+  let rec bind t f =
+    match t with Done v -> f v | Failed e -> Failed e | Blocked (r, k) -> Blocked (r, fun () -> bind (k ()) f)
+
+  let rec catch = function
+    | Done v -> Done (Ok v)
+    | Failed e -> Done (Error e)
+    | Blocked (r, k) -> Blocked (r, fun () -> catch (k ()))
+
+  (* The requests of all that are blocked go in one round. A failure fails
+     the whole at once: what the others would still fetch is not needed. *)
+  let rec all l =
+    match List.find_map (function Failed e -> Some e | _ -> None) l with
+    | Some e -> Failed e
+    | None ->
+        if List.for_all (function Done _ -> true | _ -> false) l then
+          Done (List.map (function Done v -> v | _ -> assert false) l)
+        else
+          Blocked
+            ( List.concat_map (function Blocked (r, _) -> r | _ -> []) l,
+              fun () -> all (List.map (function Blocked (_, k) -> k () | t -> t) l) )
+
+  let rec both a b =
+    match (a, b) with
+    | Failed e, _ | _, Failed e -> Failed e
+    | Done x, Done y -> Done (x, y)
+    | Done x, Blocked (r, k) -> Blocked (r, fun () -> both (Done x) (k ()))
+    | Blocked (r, k), Done y -> Blocked (r, fun () -> both (k ()) (Done y))
+    | Blocked (r, k), Blocked (r', k') -> Blocked (r @ r', fun () -> both (k ()) (k' ()))
+
+  let map_p f l = all (List.map f l)
+
+  (* What a request gives, once its round is over. *)
+  let await cell =
+    match !cell with
+    | Some (Ok v) -> Done v
+    | Some (Error e) -> Failed e
+    | None -> Failed (`Decode ([], "Graphql_select_openapi.Fetch: a request without a result"))
+
+  let fetch q =
+    let cell = ref None in
+    Blocked ([ Query (q, fun r -> cell := Some r) ], fun () -> await cell)
+
+  (* Lookups of the same document and variables, IDs aside, go in one
+     [nodes] field: the text of the lookup without IDs, and its variables. *)
+  let key nodes =
+    let (r : S.Request.t) = S.Query.request (nodes []) in
+    String.concat "\n" (r.query :: List.map (fun (k, v) -> k ^ "=" ^ Format.asprintf "%a" Jsont.pp_json v) r.variables)
+
+  let fetch_node nodes id =
+    let cell = ref None in
+    Blocked ([ Node { key = key nodes; nodes; id; give = (fun r -> cell := Some r) } ], fun () -> await cell)
+
+  let drain (p : _ S.Page.t) =
+    let rec go acc (p : _ S.Page.t) =
+      let acc = List.rev_append p.items acc in
+      match p.next with None -> Done (List.rev acc) | Some q -> bind (fetch q) (go acc)
+    in
+    go [] p
+
+  module Syntax = struct
+    let ( let* ) = bind
+    let ( and* ) = both
+  end
+
+  let ( let* ) = bind
+  let ( and* ) = both
+end
+
 module Make (Runner : R.RUNNER) = struct
   let ( let* ) = Runner.Io.bind
   let run client op = Runner.Io.map result (Runner.run client op)
@@ -158,6 +249,54 @@ module Make (Runner : R.RUNNER) = struct
     | `Failed (Unexpected { status = 502 | 504; _ }) -> true
     | _ -> false
 
+  (* A query of a batch. It decodes to what is to be done with its value,
+     which is done only once its request has succeeded, since a request
+     that is split again was decoded already; [failed] gets its failure;
+     [halves], if it has them, are two queries that do its work between
+     them, such as a lookup's with half its IDs each. *)
+  type item = { q : (unit -> unit) S.Query.t; failed : failure -> unit; halves : (unit -> item * item) option }
+
+  (* Sends queries in batches: those of each set of directives of the
+     operation apart, [batch] to a request, and a request that fails as a
+     whole, when one of its queries may be the cause, split in two and sent
+     again, down to the halves of a single query that has them. *)
+  let send_batches client ?base_url ?path ?compact ?operation_name ~batch (items : item list) =
+    let rec send group =
+      let* r = run client (Query.batch_op ?base_url ?path ?compact ?operation_name (List.map (fun i -> i.q) group)) in
+      match (r, group) with
+      | Ok results, _ ->
+          List.iter2 (fun i -> function Ok commit -> commit () | Error e -> i.failed (e :> failure)) group results;
+          Runner.Io.return ()
+      | Error e, _ :: _ :: _ when split_on e ->
+          let a = List.filteri (fun k _ -> k < List.length group / 2) group in
+          let b = List.filteri (fun k _ -> k >= List.length group / 2) group in
+          let* () = send a in
+          send b
+      | Error e, [ { halves = Some halves; _ } ] when split_on e ->
+          let a, b = halves () in
+          let* () = send [ a ] in
+          send [ b ]
+      | Error e, _ ->
+          List.iter (fun i -> i.failed e) group;
+          Runner.Io.return ()
+    in
+    let rec chunks = function
+      | [] -> Runner.Io.return ()
+      | l ->
+          let group = List.filteri (fun k _ -> k < batch) l and rest = List.filteri (fun k _ -> k >= batch) l in
+          let* () = send group in
+          chunks rest
+    in
+    (* A request for the queries of each set of directives of the
+       operation: those of a country's prices apart from the others. *)
+    let keyed = List.map (fun item -> (S.Query.directives_key item.q, item)) items in
+    let keys = List.sort_uniq compare (List.map fst keyed) in
+    List.fold_left
+      (fun acc k ->
+        let* () = acc in
+        chunks (List.filter_map (fun (k', item) -> if k' = k then Some item else None) keyed))
+      (Runner.Io.return ()) keys
+
   let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10) (pages : _ S.Page.t list) =
     if batch < 1 then invalid_arg "Graphql_select_openapi.drain_all: batch < 1";
     let pages = Array.of_list pages in
@@ -170,34 +309,6 @@ module Make (Runner : R.RUNNER) = struct
       failed.(i) <- Some e;
       next.(i) <- None
     in
-    let rec send group =
-      let* r = run client (Query.batch_op ?base_url ?path ?compact ?operation_name (List.map (fun i -> Option.get next.(i)) group)) in
-      match r with
-      | Ok results ->
-          List.iter2
-            (fun i -> function
-              | Ok (p : _ S.Page.t) ->
-                  got.(i) <- p.items :: got.(i);
-                  next.(i) <- p.next
-              | Error e -> fail i (e :> failure))
-            group results;
-          Runner.Io.return ()
-      | Error e when List.length group > 1 && split_on e ->
-          let a = List.filteri (fun k _ -> k < List.length group / 2) group in
-          let b = List.filteri (fun k _ -> k >= List.length group / 2) group in
-          let* () = send a in
-          send b
-      | Error e ->
-          List.iter (fun i -> fail i e) group;
-          Runner.Io.return ()
-    in
-    let rec chunks = function
-      | [] -> Runner.Io.return ()
-      | l ->
-          let group = List.filteri (fun k _ -> k < batch) l and rest = List.filteri (fun k _ -> k >= batch) l in
-          let* () = send group in
-          chunks rest
-    in
     let rec rounds () =
       match List.filter (fun i -> next.(i) <> None) (List.init n Fun.id) with
       | [] ->
@@ -205,20 +316,116 @@ module Make (Runner : R.RUNNER) = struct
             (List.init n (fun i ->
                  match failed.(i) with Some e -> Error e | None -> Ok (List.concat (List.rev got.(i)))))
       | pending ->
-          (* A request for the queries of each set of directives of the
-             operation: those of a country's prices apart from the others. *)
-          let keyed = List.map (fun i -> (S.Query.directives_key (Option.get next.(i)), i)) pending in
-          let keys = List.sort_uniq compare (List.map fst keyed) in
-          let* () =
-            List.fold_left
-              (fun acc k ->
-                let* () = acc in
-                chunks (List.filter_map (fun (k', i) -> if k' = k then Some i else None) keyed))
-              (Runner.Io.return ()) keys
+          let item i =
+            {
+              q =
+                S.Selection.map
+                  (fun (p : _ S.Page.t) () ->
+                    got.(i) <- p.items :: got.(i);
+                    next.(i) <- p.next)
+                  (Option.get next.(i));
+              failed = fail i;
+              halves = None;
+            }
           in
+          let* () = send_batches client ?base_url ?path ?compact ?operation_name ~batch (List.map item pending) in
           rounds ()
     in
     rounds ()
+
+  (* Fetch.t: a round at a time. The lookups of a round are grouped by
+     their document and variables, IDs aside; each group asks for its
+     distinct IDs, [ids] to a [nodes] field, and its lookups, given the
+     same IDs, merge into that field, each decoding it with its own
+     selection. *)
+  let fetch client ?base_url ?path ?compact ?operation_name ?(batch = 10) ?(ids = 100) t =
+    if batch < 1 then invalid_arg "Graphql_select_openapi.fetch: batch < 1";
+    if ids < 1 then invalid_arg "Graphql_select_openapi.fetch: ids < 1";
+    let round requests =
+      let queries =
+        List.filter_map
+          (function
+            | Fetch.Query (q, give) ->
+                Some { q = S.Selection.map (fun v () -> give (Ok v)) q; failed = (fun e -> give (Error e)); halves = None }
+            | Fetch.Node _ -> None)
+          requests
+      in
+      (* The lookups, by group, in the order of their first. *)
+      let groups = Hashtbl.create 8 and order = ref [] in
+      List.iter
+        (function
+          | Fetch.Node { key; _ } as r ->
+              if not (Hashtbl.mem groups key) then order := key :: !order;
+              Hashtbl.replace groups key (r :: Option.value ~default:[] (Hashtbl.find_opt groups key))
+          | Fetch.Query _ -> ())
+        requests;
+      let rec take n = function x :: l when n > 0 -> x :: take (n - 1) l | _ -> [] in
+      let rec drop n = function _ :: l when n > 0 -> drop (n - 1) l | l -> l in
+      let rec chunks = function [] -> [] | l -> take ids l :: chunks (drop ids l) in
+      let lookups =
+        List.concat_map
+          (fun key ->
+            let members = List.rev (Hashtbl.find groups key) in
+            let id_of = function Fetch.Node { id; _ } -> S.Id.to_string id | Fetch.Query _ -> assert false in
+            let seen = Hashtbl.create 64 in
+            let distinct =
+              List.filter_map
+                (fun r ->
+                  let k = id_of r in
+                  if Hashtbl.mem seen k then None
+                  else (
+                    Hashtbl.add seen k ();
+                    Some k))
+                members
+            in
+            (* The query of the lookups of [chunk], which a rejected
+               request splits into the queries of its halves. *)
+            let rec item chunk =
+              let in_chunk = List.filter (fun r -> List.mem (id_of r) chunk) members in
+              (* Each lookup's value: its ID's, at its place in the chunk. *)
+              let one : Fetch.request -> (unit -> unit) S.Query.t = function
+                | Fetch.Node { nodes; id; give; _ } ->
+                    let ids = List.map S.Id.of_string chunk in
+                    let k = S.Id.to_string id in
+                    S.Selection.map
+                      (fun results () ->
+                        if List.length results <> List.length chunk then
+                          give
+                            (Error
+                               (`Decode
+                                  ( [],
+                                    Printf.sprintf "nodes: %d values for %d IDs" (List.length results)
+                                      (List.length chunk) )))
+                        else
+                          match List.assoc_opt k (List.combine chunk results) with
+                          | Some r -> give (Result.map_error (fun e -> (e :> failure)) r)
+                          | None -> give (Error (`Decode ([], "nodes: an ID without a value"))))
+                      (nodes ids)
+                | Fetch.Query _ -> assert false
+              in
+              let n = List.length chunk in
+              {
+                q = S.Selection.map (fun commits () -> List.iter (fun c -> c ()) commits) (S.Selection.list (List.map one in_chunk));
+                failed = (fun e -> List.iter (function Fetch.Node { give; _ } -> give (Error e) | Fetch.Query _ -> ()) in_chunk);
+                halves =
+                  (if n < 2 then None
+                   else Some (fun () -> (item (List.filteri (fun i _ -> i < n / 2) chunk), item (List.filteri (fun i _ -> i >= n / 2) chunk))));
+              }
+            in
+            List.map item
+              (chunks distinct))
+          (List.rev !order)
+      in
+      send_batches client ?base_url ?path ?compact ?operation_name ~batch (queries @ lookups)
+    in
+    let rec go = function
+      | Fetch.Done v -> Runner.Io.return (Ok v)
+      | Fetch.Failed e -> Runner.Io.return (Error e)
+      | Fetch.Blocked (requests, k) ->
+          let* () = round requests in
+          go (k ())
+    in
+    go t
 
   let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100) nodes ids =
     if batch < 1 then invalid_arg "Graphql_select_openapi.lookup: batch < 1";

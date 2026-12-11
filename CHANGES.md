@@ -59,7 +59,14 @@ First release. These packages were part of
   in one request (`Graphql_select.Query.prepare_batch`), each query's
   failure its own, and a request that the server rejects split in two.
   `lookup` gets objects by their IDs, each once, in chunks of up to 100,
-  with a result for each ID. A runner's
+  with a result for each ID. `Fetch` and `Make.fetch` run queries that
+  depend on each other's results in rounds, as Haxl does: `let*` waits
+  for a round, `and*` and `map_p` put fetches in the same one, and each
+  round's queries and lookups by ID (`fetch_node`) go out together, the
+  lookups of a selection in one `nodes` field, by the same rules as
+  `drain_all`. `Fetch.drain` follows pages in rounds. It is a monad
+  rather than OCaml 5's effects, so that it works on OCaml 4.14 and
+  under js_of_ocaml and wasm_of_ocaml with effects turned off. A runner's
   `Make` sends a typed query with `query client q`, and a mutation with
   `mutation client m`.
   Queries are paced as reads, and mutations as mutations. With the pacing

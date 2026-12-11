@@ -963,3 +963,194 @@ query($id: ID!) {
   ok: Some Some 3
 ==   on an issue
   ok: Some None
+==== Fetch: two rounds
+== request
+query($owner: String!, $name: String!, $first: Int) {
+  repository(owner: $owner, name: $name) {
+    issues(first: $first) {
+      nodes {
+        id
+        number
+      }
+    }
+  }
+}
+  $first = 3
+  $name = "dune"
+  $owner = "ocaml"
+== request
+query($ids: [ID!]!) {
+  viewer {
+    login
+  }
+  nodes(ids: $ids) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+}
+  $ids = ["I_1","I_2"]
+  titles A, B, A; again A; viewer octocat; 0 answers left
+==== Fetch: failures
+  (a request)
+  without catch: error: null at nodes.1:
+         Could not resolve to a node with the global id of 'I_9' (NOT_FOUND) at nodes.1
+  (a request)
+  with catch: A, error
+==== Fetch: a rejected request, split
+  (a request)
+  (a request)
+  (a request)
+  viewer: octocat
+  repository: error: rejected:
+         Query has complexity of 9000, which exceeds max complexity of 1000
+==== Fetch: other directives, other requests
+== request
+query {
+  viewer {
+    login
+  }
+}
+== request
+query($country: CountryCode) @inContext(country: $country) {
+  viewer {
+    name
+  }
+}
+  $country = "FR"
+  octocat, Octo
+==== Fetch: lookups of two selections
+== request
+query($ids: [ID!]!, $ids_2: [ID!]!) {
+  nodes_1: nodes(ids: $ids) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+  nodes_2: nodes(ids: $ids_2) {
+    __typename
+    ... on Issue {
+      number
+    }
+  }
+}
+  $ids = ["I_1"]
+  $ids_2 = ["I_1"]
+  A, #1
+==== Fetch: map_p over two steps
+  (a request)
+  (a request)
+  A, B
+  0 answers left
+  a lone fetch's document is Query.request's: true
+==== Fetch.drain: the labels of three issues, in rounds
+== request
+query($owner: String!, $name: String!, $first: Int, $first_2: Int) {
+  repository(owner: $owner, name: $name) {
+    id
+    issues(first: $first) {
+      nodes {
+        number
+        id
+        labels(first: $first_2) {
+          nodes {
+            name
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+  $first = 2
+  $first_2 = 2
+  $name = "dune"
+  $owner = "ocaml"
+== request
+query($id: ID!, $after: String, $first: Int, $id_2: ID!, $after_2: String, $first_2: Int) {
+  node_1: node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+  node_2: node(id: $id_2) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after_2, first: $first_2) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L2"
+  $after_2 = "M1"
+  $first = 2
+  $first_2 = 2
+  $id = "I_1"
+  $id_2 = "I_2"
+== request
+query($id: ID!, $after: String, $first: Int) {
+  node(id: $id) {
+    __typename
+    ... on Issue {
+      id
+      labels(after: $after, first: $first) {
+        nodes {
+          name
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+  $after = "L3"
+  $first = 2
+  $id = "I_1"
+  #1: a, b, e, g
+  #2: c, f
+  #3: d
+  0 answers left
+==== Fetch: a rejected chunk, split
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  I_1: A
+  I_2: B
+  I_3: C
+  0 answers left
+==== Fetch: fewer values than IDs
+  (a request)
+  I_1: error: cannot decode: nodes: 1 values for 2 IDs
+  I_2: error: cannot decode: nodes: 1 values for 2 IDs
+  0 answers left

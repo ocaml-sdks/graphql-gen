@@ -133,9 +133,29 @@ alone. GitHub's root field `node` finds the object again by its `id`,
 which the variant selects with the page. So with `Issue.labels_paged`
 inside `Repository.issues_paged`, each issue has its own page of labels,
 and the next pages of an issue's labels come without the repository's
-other issues. Draining them costs a request for each issue that has more
-labels than its first page holds: the requests of several issues are
-not grouped into one yet.
+other issues. `Graphql.drain_all` drains the labels of many issues at
+once: the next pages of a round go out together, ten to a request.
+
+Queries that depend on each other's results run in rounds with
+`Graphql.fetch`, as in Haxl: `let*` waits for the round before, and
+`map_p` puts fetches in the same round. Here, the issues of a
+repository, then the title of each issue that a list of IDs names, in
+one `nodes(ids: ...)` field:
+
+```ocaml
+let titles = Issue.lookup Issue.title
+
+let issues_and_titles client ids =
+  Graphql.fetch client
+    Graphql_select_openapi.Fetch.(
+      let* issues =
+        fetch (Query.repository ~owner:"ocaml" ~name:"dune" (Repository.issues ~first:10 (Connection.nodes Issue.number)))
+      and* titles = map_p (fun id -> fetch_node titles id) ids in
+      return (issues, titles))
+```
+
+Both go out in the same request, each under its own key. A failed fetch
+fails the whole, unless `Fetch.catch` makes it a value.
 
 ## Documentation
 
@@ -143,7 +163,7 @@ not grouped into one yet.
   graphql-gen, its profiles, and what it writes.
 - [The design of graphql-select](doc/graphql-select-design.md):
   selections, printing, decoding and errors, the generator, and the
-  executor to come.
+  executor.
 - [The API documentation](https://ocaml-sdks.github.io/graphql-gen/).
 - [Running operations](https://github.com/ocaml-sdks/openapi-gen/blob/main/doc/runners.md),
   in openapi-gen: clients, retries, pacing and logs.

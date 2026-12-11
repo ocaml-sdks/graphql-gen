@@ -39,8 +39,9 @@ and the runners are shared, not rewritten.
 The generator exists too, as a first version: the `graphql-gen`
 package writes the modules of a schema's types from its introspection.
 The tests' GitHub types, in `test/graphql-selection/github`, are
-generated from a part of GitHub's schema. The executor and the
-front-end are planned. Each section below says what exists.
+generated from a part of GitHub's schema. The executor exists, without
+the splitting of a query before it is sent; the front-end is planned.
+Each section below says what exists.
 
 ## Goals and non-goals
 
@@ -64,8 +65,8 @@ Non-goals:
 - **Subscriptions, `@defer` and `@stream`.** GitHub does not offer them.
   Adding them would not change the selection types.
 - **A normalised client cache**, such as Apollo's, which stores each
-  object once by its ID. The executor is only to remove duplicate
-  fetches within a run.
+  object once by its ID. The executor only removes duplicate IDs among
+  the lookups of a round.
 - **The REST API.** The bindings that openapi-gen generates cover it, and
   the GraphQL SDK shares only openapi-gen's runtime with them.
 
@@ -318,12 +319,12 @@ queries with `and+` gives one query, and so one request.
   `MAX_NODE_LIMIT_EXCEEDED`, or a timeout, which GitHub reports with a
   502 or 504 after 10 seconds. A response with errors and no data is
   `` `Rejected ``, and a server error, such as that timeout, is a failed
-  request even when its body has errors. The batching rules below say how the executor is to
-  keep such errors from failing unrelated fetches.
+  request even when its body has errors. The batching rules below say how the executor
+  keeps such errors from failing unrelated fetches.
 - **Coupling inside a query.** A single `Query.t` has one result, so an
   error under a merged field fails that query as a whole, unless
-  `Selection.catch` turns the failure into a value. The executor is to
-  isolate independent fetches: see the batching rules.
+  `Selection.catch` turns the failure into a value. The executor
+  isolates independent fetches: see the batching rules.
 - **Error codes.** Servers put machine-readable codes in different
   places. GitHub uses a top-level `type`, outside the specification, such
   as `NOT_FOUND` or `RATE_LIMITED`. Linear, Shopify and most servers
@@ -339,79 +340,82 @@ queries with `and+` gives one query, and so one request.
 
 ## The executor: one request per round
 
-The executor does not exist yet, but some of what it builds on does, and
-the subsections below say which: `Make.drain_all` already batches the
-next pages of many connections by the rules of fault isolation and
-splitting, and `Make.lookup` gets objects by their IDs in chunks. The **executor** is to send queries in
-**rounds**: everything that is independent goes out as one request, and
-a fetch that depends on earlier results waits for the next round, as in
-Haxl.
+`Graphql_select_openapi.Make.fetch` sends queries in **rounds**, as
+Haxl does: everything that is independent goes out together, and a fetch
+that depends on earlier results waits for the next round.
+`Make.drain_all` and `Make.lookup` follow the same rules for the next
+pages of many connections and for objects by their IDs.
 
-### What effects can and cannot do
+### A monad rather than effects
 
-Effects let fetches that depend on each other be written in direct
-style, as a monad would. They cannot tell which fetches are independent,
-so the code must say so.
+The fetches are values of type `'a Fetch.t`: done, failed, or blocked on
+the requests of a round with what follows once their results are in.
+The design first asked for OCaml 5's effects, with `fetch : 'a Query.t
+-> 'a` in direct style inside a handler. A monad does as well, and works
+where effects do not: graphql-gen supports OCaml 4.14, and Cloudflare's
+Workers built with js_of_ocaml or wasm_of_ocaml with Lwt turn effects
+off.
 
-- **Inside a query**, effects do not help. A handler cannot inspect a
-  continuation to learn which fields it will ask for. Selections stay an
-  applicative without effects.
-- **Sequential fetches do not batch.** `let a = fetch q1 in let b = fetch
-  q2 in ...` is two rounds. OCaml has no equivalent of Haskell's
-  `ApplicativeDo`.
-- **Fibres do batch.** Fetches performed by sibling fibres in the same
-  round are merged.
+Neither can tell which fetches are independent by itself, so the code
+says so either way:
+
+- **Inside a query**, selections stay an applicative, which combines
+  fields with `let+` and `and+` into one document.
+- **Sequential fetches do not batch.** `let* a = fetch q1 in let* b =
+  fetch q2 in ...` is two rounds, as two effects performed one after the
+  other would be.
+- **`and*`, `all` and `map_p` batch**: the requests of all that they
+  combine go in one round, as those of sibling fibres would.
 
 ### Its interface
 
-The handler is to be a functor over a runner, an
-`Openapi_runner.RUNNER`. Between rounds, it only sends a batch and waits
-for the replies, which any runner can do, so it returns the runner's
-`'a Io.t`, written `'a io` below. With Eio that is `'a` itself. With Lwt
-it is `'a Lwt.t`, and the fibres still run in direct style inside the
-handler.
-
 ```ocaml
-val Github.run : Client.t -> (unit -> 'a) -> 'a io
+module Fetch : sig
+  type 'a t
+  val fetch      : 'a Query.t -> 'a t
+  val fetch_node : ('k Id.t list -> ('a option, Error.t) result list Query.t) -> 'k Id.t -> 'a option t
+  val both       : 'a t -> 'b t -> ('a * 'b) t
+  val map_p      : ('a -> 'b t) -> 'a list -> 'b list t
+  val catch      : 'a t -> ('a, failure) result t
+  ...
+end
 
-val fetch      : 'a Query.t -> 'a                           (* performs an effect *)
-val fetch_node : 'k Id.t -> ('a, 'k) Selection.t -> 'a
-val pair       : (unit -> 'a) -> (unit -> 'b) -> 'a * 'b
-val map_p      : ('a -> 'b) -> 'a list -> 'b list
+val Make.fetch : client -> 'a Fetch.t -> ('a, failure) result io
 ```
 
-The logic of rounds is a state machine without side effects. It
-collects the pending requests, merges them and splits them into
-documents, then hands each response back to its owner. `Github.run` is a
-thin effect handler over that machine with its own small scheduler. It
-runs fibres until none is runnable, steps the machine, sends the
-requests, then resumes each fibre with its result or error.
-
-Batching happens only inside `Github.run`, through `pair` and `map_p`.
-There is no yield or debounce heuristic, so batching is deterministic in
-tests and a single query sees no added latency.
+`fetch_node` takes the `lookup` of a type module, such as `Issue.lookup
+sel`. `Make.fetch` is a loop over a runner, so it returns the runner's
+`'a Io.t`: with Eio that is `'a` itself, with Lwt `'a Lwt.t`. There is no
+yield or debounce heuristic, so batching is deterministic in tests and a
+single query sees no added latency: it is sent as `Make.query` would.
 
 ```ocaml
-Github.run client @@ fun () ->
-let issues = fetch q in                       (* round 1 *)
-let bugs = List.filter is_bug issues in
-map_p (fun i -> fetch_node i.id comments) bugs   (* round 2: one request *)
+Run.fetch client
+  Fetch.(
+    let* issues = fetch q in                                     (* round 1 *)
+    map_p (fun i -> fetch_node comments i.id) (List.filter is_bug issues))
+                                                (* round 2: one request *)
 ```
+
+A failed fetch fails the computation, as an exception would in direct
+style, unless `catch` makes it a value.
 
 ### Batching rules
 
-- **Fault isolation.** Fetches from different fibres share one document
-  but are never merged: each fetch's root fields get their own aliases.
-  Otherwise a failing non-null field in one fibre's selection could null
-  a shared ancestor and spoil another fibre's valid result. The cost is
-  a slightly larger document.
-- **Lookups by ID.** `fetch_node` calls are grouped by the syntax tree of
-  their selection, which is plain data and can be hashed. Decoders are
-  not compared. Each group becomes one aliased `nodes(ids:)` field, and
-  all groups travel in the same request. `Make.lookup` does it already
-  for one selection: the generated `Issue.lookup sel ids` selects `sel`
-  on the issues of `ids`, through `nodes`, and each node is decoded on
-  its own, so that a missing one fails its own ID only.
+- **Fault isolation.** Queries of the same round share one document but
+  are never merged: each one's root fields get their own aliases.
+  Otherwise a failing non-null field in one query could null a shared
+  ancestor and spoil another's valid result. The cost is a slightly
+  larger document.
+- **Lookups by ID.** `fetch_node` calls are grouped by the document of
+  their lookup, IDs aside, with its variables. Each group asks for its
+  distinct IDs in one `nodes(ids:)` field, up to 100 to a field. The
+  lookups of a group are given the same IDs, so that the printer merges
+  their `nodes` fields into one, as it merges any two fields with the
+  same arguments, and each lookup decodes the field with its own
+  selection: their decoders are never compared, and a lookup made once
+  or made for each ID groups alike. A node that is `null` or fails to
+  decode fails its own ID's lookup only.
 - **Deduplication within a group only.** Duplicate IDs are removed
   inside a group. The same ID looked up with two different selections
   appears once in each group, which keeps the two callers isolated.
@@ -419,24 +423,29 @@ map_p (fun i -> fetch_node i.id comments) bugs   (* round 2: one request *)
   `nodes` field with type-conditioned fragments. Nodes of the same type
   would then receive every group's fields, which fetches too much and
   couples their failures again.
-- **Splitting.** Three ceilings apply: GitHub's node limit, estimated
-  from the `first` and `last` arguments; a configurable chunk size for
-  `nodes(ids:)`; and a configurable complexity ceiling well below the
-  node limit, because large queries can time out with a 502 long before
-  reaching it. The resulting requests are sent one after another, since
-  GitHub's secondary rate limits discourage concurrency.
+- **Directives of the operation** belong to a whole request, so queries
+  with other directives, such as Shopify's `@inContext(country:)`, go in
+  requests of their own.
 - **Failures of a whole request.** When a batched request fails as a
-  whole, after a validation error, the node limit or a timeout, the
-  executor splits it and sends the parts again, down to single fetches,
-  before reporting an error to any fibre. One fetch's oversized or
-  invalid query must not fail the others. An error of the whole request
-  on a single fetch is that fetch's error.
-- **Cost.** `rateLimit(dryRun: true)` returns a query's cost without
-  running it. Milestone 4 checks the splitter's estimates against it.
-- **Rate limits.** The configuration of the executor accepts an extra
-  root selection to add to every request. The GitHub client uses it to
-  select `rateLimit` and track the remaining budget. The generic
-  executor adds nothing, so other schemas are unaffected.
+  whole, after a validation error, errors that no query owns, or a
+  gateway's timeout, it is split in two and the halves are sent again,
+  down to single queries, and a lookup's down to single IDs, before an
+  error is reported to any of them.
+  One query's oversized or invalid document must not fail the others. An
+  error of the whole request on a single query is that query's error.
+  The requests are sent one after another, since GitHub's secondary
+  rate limits discourage concurrency.
+- **Splitting before sending** is not done yet. Three ceilings would
+  apply: GitHub's node limit, estimated from the `first` and `last`
+  arguments; the chunk size of `nodes(ids:)`, which is done; and a
+  complexity ceiling well below the node limit, because large queries
+  can time out with a 502 long before reaching it.
+  `rateLimit(dryRun: true)` returns a query's cost without running it,
+  against which to check the estimates.
+- **Rate limits.** An extra root selection added to every request, such
+  as GitHub's `rateLimit`, would let a client track its remaining
+  budget. That is not done either: the runners' retry rules read the
+  limits from the responses.
 
 ### Pagination
 
@@ -490,8 +499,9 @@ the 50 issues cost a request per page depth and per batch, not one per
 parent. It follows the batching rules above. The queries of a request
 are kept apart (`Graphql_select.Query.prepare_batch`), each one's
 failure is its own, and a request that the server rejects as a whole is
-split in two halves, down to a single query. The executor is to do the
-same for `map_p` over pages.
+split in two halves, down to a single query. `Fetch.drain` does the same
+inside a computation: `map_p Fetch.drain pages` gets the next pages of
+all of them in rounds, beside the other fetches of each round.
 
 ### Mutations run in order, alone
 
@@ -499,9 +509,9 @@ GraphQL runs the root fields of a mutation one after the other, in the
 order of the document. This part exists: `Mutation.t` keeps that order,
 because root fields are kept as an ordered list, and the printer never
 merges fields at the mutation root. The same mutation called twice with
-identical arguments prints as two aliased fields. The executor is to
-send a mutation on its own, and never to combine it with other fetches,
-deduplicate it or retry it.
+identical arguments prints as two aliased fields. `Fetch` has no
+mutations: a mutation goes on its own, with `Make.mutation`, never
+combined with other fetches, deduplicated or retried.
 
 ### Retries and pacing are the runtime's
 
@@ -584,11 +594,9 @@ the queries combined with `and+` at the root. That exists today as
 error type, `Graphql_select_openapi.failure`, adds the request's own
 failures to `Error.t`.
 
-js\_of\_ocaml and wasm\_of\_ocaml both support effects, and the handler
-is to work over Lwt, so Lwt and fetch users get `map_p` and
-the grouped `drain` through the handler. A monadic `Batch.t` over the same
-state machine is only needed for OCaml 4, if the executor is to support
-OCaml 4.
+The executor, `Make.fetch`, runs a `Fetch.t` with any runner, Lwt's
+included, on OCaml 4.14 and under js\_of\_ocaml and wasm\_of\_ocaml
+with effects turned off.
 
 ## Code generation
 
@@ -682,8 +690,8 @@ as the Cloudflare bindings do.
 - **Connections**: the generator recognises Relay's connection pattern,
   a `nodes` list and a `pageInfo`, and makes the type a
   `Graphql_select.connection`, so that `Connection.nodes` and
-  `Connection.page_info` apply. The paging combinators come with the
-  executor.
+  `Connection.page_info` apply. Its `_paged` variants give pages that
+  carry the query of the next one.
 
 ### Schema evolution
 
@@ -719,7 +727,7 @@ What this asks of the design:
   Shopify's do. It emits the paged variants of nested connections only
   when the schema has `node`. Top-level pagination and root merging work
   everywhere.
-- **The executor takes a provider policy**, a record of three hooks,
+- **The executor is to take a provider policy**, a record of three hooks,
   instead of GitHub's rules:
   - *query decoration*, optional: GitHub adds `rateLimit`, and others add
     nothing;
@@ -759,10 +767,6 @@ What this asks of the design:
 
 ## Open questions
 
-- **Effects baseline.** The proposal is OCaml 5 for the executor, on
-  every runner, js\_of\_ocaml and wasm\_of\_ocaml included. `Client.run`
-  would serve OCaml 4, and a monadic `Batch.t` would be added only on
-  demand. To be confirmed.
 - **Splitter defaults.** GitHub documents no limit on the number of IDs
   in `nodes(ids:)`. Chunks of 50 to 100 are client folklore for avoiding
   502 timeouts. The default chunk size and the default complexity
@@ -787,7 +791,9 @@ What this asks of the design:
 3. **Clients.** Mostly there: `Graphql_select_openapi` already runs over
    every runner with the REST bindings' authentication, retries and
    pacing. What remains is `Client.run`, a thin layer over it.
-4. **Executor.** A state machine with an effect handler over any runner,
-   batched lookups by ID, the next pages of many parents in one request,
-   splitting and tracking of rate limits.
+4. **Executor.** Mostly there: `Make.fetch` runs a `Fetch.t` in rounds
+   over any runner, with batched lookups by ID, and `drain_all` and
+   `Fetch.drain` get the next pages of many parents in one request. Left
+   to do: splitting a query before it is sent, with a provider policy,
+   and tracking rate limits.
 5. **`.graphql` front-end.** Only if users ask for it.

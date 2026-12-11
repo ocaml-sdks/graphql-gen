@@ -246,6 +246,104 @@ val result : (('a, Graphql_select.Error.t) result, Openapi_runner.error) result 
     into one result. The runner's error becomes a {!type-failure}, as
     {!val-failure} says. *)
 
+(** {1 Fetches in rounds} *)
+
+(** Queries that depend on each other's results, sent in rounds: the
+    queries of a round, and the objects that it looks up by their IDs, go
+    out together, in as few requests as the batches allow, and a query
+    that needs a result of an earlier one waits for the next round.
+    {!Make.fetch} runs a computation, a value of type ['a t]:
+
+    {[
+      let comments_of_bugs client q =
+        Run.fetch client
+          Fetch.(
+            let* issues = fetch q in
+            map_p (fun (id, _) -> fetch_node comments id) (List.filter is_bug issues))
+    ]}
+
+    [let*] makes a round wait for the one before: here, the issues come
+    first, then the comments of all the bugs, in one request, with one
+    [nodes(ids: ...)] field. [and*] and {!Fetch.map_p} put fetches in the same
+    round. A query in a round keeps its own fields, which are not merged
+    with another query's, so that a failure stays its own.
+
+    A failed fetch fails the computation, unless {!Fetch.catch} makes it a
+    value. A fetch keeps its result for what follows it, so a computation
+    is to be run once at a time: two runs of the same value at once would
+    see each other's results. Open [Fetch.Syntax] rather than [Fetch] where a selection is
+    written: [Fetch] has its own [map] and [both]. *)
+module Fetch : sig
+  type 'a t
+  (** A computation that fetches, and gives an ['a]. *)
+
+  val fetch : 'a Graphql_select.Query.t -> 'a t
+  (** [fetch q] is the value of the query [q]. *)
+
+  val fetch_node :
+    ('k Graphql_select.Id.t list -> ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
+    'k Graphql_select.Id.t ->
+    'a option t
+  (** [fetch_node nodes id] is the object whose ID is [id], with [nodes] the
+      [lookup] of a type module, such as [Issue.lookup sel]: [None] when
+      [nodes] gives [null] without an error, as for an object that has
+      gone. The lookups of a round whose [nodes] give the same document,
+      IDs aside, ask for their IDs together, each once, in one [nodes]
+      field, whether [nodes] is one value or is made for each. Each lookup
+      decodes the field's objects with its own selection, up to
+      {!Make.fetch}'s [ids] of them: for thousands of objects of one
+      selection, {!Make.lookup}, which decodes each once, is cheaper. *)
+
+  val return : 'a -> 'a t
+  (** [return v] fetches nothing and gives [v]. *)
+
+  val fail : failure -> 'a t
+  (** [fail e] fails with [e]. *)
+
+  val map : ('a -> 'b) -> 'a t -> 'b t
+  (** [map f t] is [t], with [f] applied to its value. *)
+
+  val bind : 'a t -> ('a -> 'b t) -> 'b t
+  (** [bind t f] is [f] applied to the value of [t], whose fetches come in
+      the rounds after [t]'s. *)
+
+  val both : 'a t -> 'b t -> ('a * 'b) t
+  (** [both a b] is the values of [a] and [b], whose fetches share rounds.
+      It fails as soon as one of them does. *)
+
+  val all : 'a t list -> 'a list t
+  (** [all l] is the values of [l], in order, whose fetches share
+      rounds. *)
+
+  val map_p : ('a -> 'b t) -> 'a list -> 'b list t
+  (** [map_p f l] is [all (List.map f l)]. *)
+
+  val drain : 'a Graphql_select.Page.t -> 'a list t
+  (** [drain p] is the items of [p] and of the pages after it, a page a
+      round: [map_p drain pages] gets the next pages of all of [pages] in
+      the same rounds, beside the other fetches of each round, as
+      {!Make.drain_all} does. *)
+
+  val catch : 'a t -> ('a, failure) result t
+  (** [catch t] gives the failure of [t] as a value, so that it does not
+      fail the computation: [map_p (fun id -> catch (fetch_node nodes id))]
+      gives a result for each ID. *)
+
+  module Syntax : sig
+    val ( let* ) : 'a t -> ('a -> 'b t) -> 'b t
+    (** [bind]. *)
+
+    val ( and* ) : 'a t -> 'b t -> ('a * 'b) t
+    (** [both]. *)
+  end
+
+  val ( let* ) : 'a t -> ('a -> 'b t) -> 'b t
+  (** [bind]. *)
+
+  val ( and* ) : 'a t -> 'b t -> ('a * 'b) t
+  (** [both]. *)
+end
+
 (** {1 Running} *)
 
 (** Runs operations with any runner.
@@ -429,6 +527,25 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       request, such as Shopify, where each page counts for its size. The
       requests are sent one after another. Raises [Invalid_argument] if
       [batch] is below 1. *)
+
+  val fetch :
+    Runner.client ->
+    ?base_url:string ->
+    ?path:string ->
+    ?compact:bool ->
+    ?operation_name:string ->
+    ?batch:int ->
+    ?ids:int ->
+    'a Fetch.t ->
+    ('a, failure) result Runner.Io.t
+  (** [fetch client t] runs [t], a round at a time, and gives its value or
+      its failure. A round's queries and lookups go [batch] to a request,
+      10 by default, as with {!drain_all}: a request that fails as a whole
+      is split in two and sent again, down to the halves of a single
+      lookup's IDs, and those with other directives of the operation go
+      apart. A group of lookups asks for up to [ids] IDs in a field, 100
+      by default. The requests are sent one after another.
+      Raises [Invalid_argument] if [batch] or [ids] is below 1. *)
 
   val lookup :
     Runner.client ->

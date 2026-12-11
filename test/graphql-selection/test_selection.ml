@@ -562,6 +562,17 @@ module _ = struct
     Runner.Io.map (List.combine (List.map fst issues)) (Run.drain_all client (List.map snd issues))
 
   let some_titles = Issue.lookup Issue.title [ Id.of_string "I_kwDOAvmw1s5abc"; Id.of_string "I_kwDOAvmw1s5def" ]
+
+  module Fetch = O.Fetch
+
+  let comments = Issue.lookup Issue.title
+  let is_bug (_, labels) = List.mem "bug" labels
+
+  let comments_of_bugs client q =
+    Run.fetch client
+      Fetch.(
+        let* issues = fetch q in
+        map_p (fun (id, _) -> fetch_node comments id) (List.filter is_bug issues))
   let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
 end
 
@@ -811,3 +822,204 @@ let () =
   show pp "  on a repository" (O.Query.op stars)
     {|{"data":{"node":{"__typename":"Repository","stargazerCount":3}}}|};
   show pp "  on an issue" (O.Query.op stars) {|{"data":{"node":{"__typename":"Issue"}}}|}
+
+(* Fetch: rounds. The first round reads a repository's issues; the second
+   looks up the title of each, one of them twice, with a lookup made once
+   and with one made each time, beside a query of the viewer: one request,
+   one nodes field, the viewer under its own key. *)
+let titles = Issue.lookup Issue.title
+
+let fetch_rounds client =
+  Run_script.fetch client
+    O.Fetch.(
+      let* issues =
+        fetch
+          (Query.repository ~owner:"ocaml" ~name:"dune"
+             (Repository.issues ~first:3 (Connection.nodes (let+ id = Issue.id and+ number = Issue.number in (id, number)))))
+      in
+      let ids = List.map fst (Option.value issues ~default:[]) in
+      let* titles =
+        map_p (fun id -> fetch_node titles id) ids
+        and* again = fetch_node (Issue.lookup Issue.title) (List.hd ids)
+        and* login = fetch (Query.viewer User.login) in
+      return (titles, again, login))
+
+let () =
+  print_endline "==== Fetch: two rounds";
+  let client =
+    Script.client
+      [
+        {|{"data":{"repository":{"issues":{"nodes":[{"id":"I_1","number":1},{"id":"I_2","number":2},{"id":"I_1","number":1}]}}}}|};
+        {|{"data":{"viewer":{"login":"octocat"},"nodes":[{"__typename":"Issue","title":"A"},{"__typename":"Issue","title":"B"}]}}|};
+      ]
+  in
+  match fetch_rounds client with
+  | Ok (titles, again, login) ->
+      Printf.printf "  titles %s; again %s; viewer %s; %d answers left\n"
+        (String.concat ", " (List.map (Option.value ~default:"-") titles))
+        (Option.value again ~default:"-") login (List.length client.answers)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* Failures: an ID that names nothing fails the computation, unless catch
+   makes it a value; a fetch's failure does not stop its round. *)
+let () =
+  print_endline "==== Fetch: failures";
+  let answers () =
+    [
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},null]},
+         "errors":[{"type":"NOT_FOUND","path":["nodes",1],"message":"Could not resolve to a node with the global id of 'I_9'"}]}|};
+    ]
+  in
+  let ids = [ Id.of_string "I_1"; Id.of_string "I_9" ] in
+  let show = function
+    | Ok l -> String.concat ", " (List.map (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error") l)
+    | Error e -> Format.asprintf "error: %a" O.pp_failure e
+  in
+  let client = Script.client ~quiet:true (answers ()) in
+  Printf.printf "  without catch: %s\n"
+    (match Run_script.fetch client O.Fetch.(map_p (fun id -> fetch_node titles id) ids) with
+    | Ok l -> String.concat ", " (List.map (Option.value ~default:"none") l)
+    | Error e -> Format.asprintf "error: %a" O.pp_failure e);
+  let client = Script.client ~quiet:true (answers ()) in
+  Printf.printf "  with catch: %s\n"
+    (show (Run_script.fetch client O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) ids)))
+
+(* A rejected request is split: each fetch then has its own answer. *)
+let () =
+  print_endline "==== Fetch: a rejected request, split";
+  let client =
+    Script.client ~quiet:true
+      [
+        {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+        {|{"data":{"viewer":{"login":"octocat"}}}|};
+        {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+      ]
+  in
+  let r =
+    Run_script.fetch client
+      O.Fetch.(
+        let* login = catch (fetch (Query.viewer User.login))
+        and* name = catch (fetch (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name)) in
+        return (login, name))
+  in
+  match r with
+  | Ok (login, name) ->
+      let show f = function Ok v -> f v | Error e -> Format.asprintf "error: %a" O.pp_failure e in
+      Printf.printf "  viewer: %s\n  repository: %s\n" (show Fun.id login) (show (Option.value ~default:"-") name)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* Directives of the operation: a fetch in a country's context and one
+   without go in two requests of the same round. *)
+let () =
+  print_endline "==== Fetch: other directives, other requests";
+  let client =
+    Script.client
+      [ {|{"data":{"viewer":{"login":"octocat"}}}|}; {|{"data":{"viewer":{"name":"Octo"}}}|} ]
+  in
+  match
+    Run_script.fetch client
+      O.Fetch.(
+        let* a = fetch (Query.viewer User.login) and* b = fetch (in_context ~country:"FR" (Query.viewer User.name)) in
+        return (a, b))
+  with
+  | Ok (a, b) -> Printf.printf "  %s, %s\n" a (Option.value b ~default:"-")
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* Lookups of other selections: two nodes fields, under their own keys. *)
+let () =
+  print_endline "==== Fetch: lookups of two selections";
+  let client =
+    Script.client
+      [ {|{"data":{"nodes_1":[{"__typename":"Issue","title":"A"}],"nodes_2":[{"__typename":"Issue","number":1}]}}|} ]
+  in
+  let id = Id.of_string "I_1" in
+  match
+    Run_script.fetch client O.Fetch.(both (fetch_node titles id) (fetch_node (Issue.lookup Issue.number) id))
+  with
+  | Ok (t, n) -> Printf.printf "  %s, #%d\n" (Option.value t ~default:"-") (Option.value n ~default:0)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+
+(* map_p over computations of two steps each: two rounds, two requests,
+   not two for each element. *)
+let () =
+  print_endline "==== Fetch: map_p over two steps";
+  let client =
+    Script.client ~quiet:true
+      [
+        {|{"data":{"repository_1":{"issue":{"id":"I_1"}},"repository_2":{"issue":{"id":"I_2"}}}}|};
+        {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},{"__typename":"Issue","title":"B"}]}}|};
+      ]
+  in
+  let step name =
+    O.Fetch.(
+      let* id = fetch (Query.repository ~owner:"ocaml" ~name (Repository.issue ~number:1 Issue.id)) in
+      match Option.join id with Some id -> fetch_node titles id | None -> return None)
+  in
+  (match Run_script.fetch client (O.Fetch.map_p step [ "dune"; "opam" ]) with
+  | Ok l -> Printf.printf "  %s\n" (String.concat ", " (List.map (Option.value ~default:"-") l))
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  Printf.printf "  %d answers left\n" (List.length client.answers);
+  (* A lone fetch: the document of Query.request. *)
+  let q = Query.viewer User.login in
+  Printf.printf "  a lone fetch's document is Query.request's: %b\n"
+    ((fst (S.Query.prepare_batch [ q ])).query = (Query.request q).query)
+
+(* Fetch.drain: the same rounds and requests as drain_all's first case. *)
+let () =
+  print_endline "==== Fetch.drain: the labels of three issues, in rounds";
+  let client =
+    Script.client
+      [
+        three_issues [ ([ "a"; "b" ], (true, "L2")); ([ "c" ], (true, "M1")); ([ "d" ], (false, "N1")) ];
+        Printf.sprintf {|{"data":{"node_1":%s,"node_2":%s}}|}
+          (label_page "I_1" [ "e" ] ~next:(true, "L3"))
+          (label_page "I_2" [ "f" ] ~next:(false, "M2"));
+        Printf.sprintf {|{"data":{"node":%s}}|} (label_page "I_1" [ "g" ] ~next:(false, "L4"));
+      ]
+  in
+  match
+    Run_script.fetch client
+      O.Fetch.(
+        let* r = fetch issues in
+        match r with
+        | None -> return []
+        | Some (_, issues) ->
+            map_p (fun (n, labels) -> map (fun l -> (n, l)) (catch (drain labels))) issues.items)
+  with
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Ok l ->
+      List.iter
+        (fun (n, r) ->
+          match r with
+          | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
+          | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+        l;
+      Printf.printf "  %d answers left\n" (List.length client.answers)
+
+(* Fetch's lookups as lookup's: a rejected chunk is split down to single
+   IDs, and fewer values than IDs fail the lookups of the chunk. *)
+let fetch_lookups ?ids title id_list answers =
+  Printf.printf "==== Fetch: %s\n" title;
+  let client = Script.client ~quiet:true answers in
+  let id_list = List.map Id.of_string id_list in
+  (match Run_script.fetch ?ids client O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) id_list) with
+  | Ok l ->
+      List.iter2
+        (fun id -> function
+          | Ok (Some t) -> Printf.printf "  %s: %s\n" (Id.to_string id) t
+          | Ok None -> Printf.printf "  %s: none\n" (Id.to_string id)
+          | Error e -> Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
+        id_list l
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  Printf.printf "  %d answers left\n" (List.length client.answers)
+
+let () =
+  fetch_lookups ~ids:3 "a rejected chunk, split" [ "I_1"; "I_2"; "I_3" ]
+    [
+      {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|};
+      {|{"errors":[{"message":"Query has complexity of 9000, which exceeds max complexity of 1000"}]}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"B"}]}}|};
+      {|{"data":{"nodes":[{"__typename":"Issue","title":"C"}]}}|};
+    ];
+  fetch_lookups "fewer values than IDs" [ "I_1"; "I_2" ] [ {|{"data":{"nodes":[{"__typename":"Issue","title":"A"}]}}|} ]
