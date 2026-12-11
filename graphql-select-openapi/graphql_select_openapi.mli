@@ -550,10 +550,10 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       by default. The requests are sent one after another.
       With a rule, [cost], a request holds no more queries than the
       rule's limit allows, by their estimates, and a lookup's IDs are
-      halved until its field fits, so that a request is not rejected for
-      its cost before a query in it runs; a query whose own estimate is
-      over the limit is sent alone. Raises [Invalid_argument] if [batch]
-      or [ids] is below 1. *)
+      halved until its field fits, as long as fewer IDs cost less, so that
+      a request is not rejected for its cost before a query in it runs; a
+      query whose own estimate is over the limit is sent alone. Raises
+      [Invalid_argument] if [batch] or [ids] is below 1. *)
 
   val lookup :
     Runner.client ->
@@ -580,7 +580,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       object, or an object of another type. A request that fails as a
       whole is split in two halves and sent again, as with {!drain_all},
       and otherwise fails each of its IDs. With a rule, [cost], a chunk
-      that would cost more than its limit is halved before it is sent. The
-      requests are sent one after another. Raises [Invalid_argument] if
-      [batch] is below 1. *)
+      that would cost more than its limit is halved before it is sent, as
+      long as fewer IDs cost less. The requests are sent one after
+      another. Raises [Invalid_argument] if [batch] is below 1. *)
 end

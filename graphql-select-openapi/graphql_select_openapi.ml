@@ -425,13 +425,17 @@ module Make (Runner : R.RUNNER) = struct
               }
             in
             (* A chunk whose lookups would cost more than the rule's limit,
-               in halves. *)
+               in halves, as long as a half costs less than the whole: by
+               some rules, the IDs of a lookup cost nothing. *)
             let rec fit chunk =
               let it = item chunk in
               match cost with
-              | Some c when List.length chunk > 1 && S.Cost.estimate c it.q > S.Cost.limit c ->
-                  let n = List.length chunk in
-                  fit (List.filteri (fun i _ -> i < n / 2) chunk) @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+              | Some c when List.length chunk > 1 ->
+                  let e = S.Cost.estimate c it.q and n = List.length chunk in
+                  let first = List.filteri (fun i _ -> i < n / 2) chunk in
+                  if e > S.Cost.limit c && S.Cost.estimate c (item first).q < e then
+                    fit first @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+                  else [ it ]
               | _ -> [ it ]
             in
             List.concat_map fit (chunks distinct))
@@ -479,12 +483,16 @@ module Make (Runner : R.RUNNER) = struct
           List.iter (fun id -> set id (Error e)) chunk;
           Runner.Io.return ()
     in
-    (* A chunk that would cost more than the rule's limit, in halves. *)
+    (* A chunk that would cost more than the rule's limit, in halves, as
+       long as a half costs less than the whole. *)
     let rec fit chunk =
       match cost with
-      | Some c when List.length chunk > 1 && S.Cost.estimate c (nodes chunk) > S.Cost.limit c ->
-          let n = List.length chunk in
-          fit (List.filteri (fun i _ -> i < n / 2) chunk) @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+      | Some c when List.length chunk > 1 ->
+          let e = S.Cost.estimate c (nodes chunk) and n = List.length chunk in
+          let first = List.filteri (fun i _ -> i < n / 2) chunk in
+          if e > S.Cost.limit c && S.Cost.estimate c (nodes first) < e then
+            fit first @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+          else [ chunk ]
       | _ -> [ chunk ]
     in
     let rec chunks = function

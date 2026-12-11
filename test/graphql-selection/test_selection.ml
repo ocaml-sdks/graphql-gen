@@ -1083,7 +1083,11 @@ let () =
   cost "Shopify, nested" shopify (products [ obj ~first:5 "variants" [ nodes [ leaf "title" ] ] ]) 26;
   cost "Shopify, a page of 0" shopify (products ~n:0 []) 2;
   (* Fields that merge count once. *)
-  cost "Shopify, the same field twice" shopify (S.Selection.list [ products []; products [] ]) 6
+  cost "Shopify, the same field twice" shopify (S.Selection.list [ products []; products [] ]) 6;
+  (* Of two type conditions, Shopify counts the dearer, and GitHub both. *)
+  let conds = obj "node" [ S.Selection.map ignore (S.Field.on "Product" [ "Product" ] (obj "seo" [ leaf "title" ])); S.Selection.map ignore (S.Field.on "Collection" [ "Collection" ] (obj ~first:10 "products" [ nodes [ leaf "title" ] ])) ] in
+  cost "Shopify, two type conditions" shopify conds 7;
+  cost "GitHub, two type conditions" github conds 10
 
 (* Batches by cost: a rule that gives 3 points to a viewer's login and
    the like, with a limit of 10, puts three of these queries in a
@@ -1153,3 +1157,21 @@ let () =
        (List.map
           (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
           (Run_script.lookup ~cost:rule client titles ids)))
+
+(* A rule by which a lookup's IDs cost nothing, under which its chunk is
+   over the limit: halving would not lower the estimate, so the chunk
+   goes whole, in one request. *)
+let () =
+  print_endline "==== Cost: IDs that cost nothing";
+  let rule = S.Cost.make ~max:2 (fun f ~sub -> if f.leaf then 1 else 2 + sub) in
+  let ids = List.map Id.of_string [ "I_1"; "I_2"; "I_3" ] in
+  let answer = {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},{"__typename":"Issue","title":"B"},{"__typename":"Issue","title":"C"}]}}|} in
+  let client = Script.client ~quiet:true [ answer ] in
+  (match Run_script.fetch ~cost:rule client O.Fetch.(map_p (fun id -> fetch_node titles id) ids) with
+  | Ok l -> Printf.printf "  fetch: %s; %d answers left\n" (String.concat ", " (List.map (Option.value ~default:"-") l)) (List.length client.answers)
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  let client = Script.client ~quiet:true [ answer ] in
+  let l = Run_script.lookup ~cost:rule client titles ids in
+  Printf.printf "  lookup: %s; %d answers left\n"
+    (String.concat ", " (List.map (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error") l))
+    (List.length client.answers)

@@ -1170,6 +1170,8 @@ query($id: ID!, $after: String, $first: Int) {
   Shopify, nested: 26
   Shopify, a page of 0: 2
   Shopify, the same field twice: 6
+  Shopify, two type conditions: 7
+  GitHub, two type conditions: 10
 ==== Cost: a request holds what the limit allows
   estimates: 3, and 11 for the big one (limit 10)
   (a request)
@@ -1201,3 +1203,8 @@ query($ids: [ID!]!) {
   (a request)
   (a request)
   lookup: A, B, C
+==== Cost: IDs that cost nothing
+  (a request)
+  fetch: A, B, C; 0 answers left
+  (a request)
+  lookup: A, B, C; 0 answers left
