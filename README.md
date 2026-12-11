@@ -1,7 +1,7 @@
 # graphql-gen
 
-Typed GraphQL queries in OCaml, sent with Lwt, Eio or Async, natively,
-or with Lwt in JavaScript.
+graphql-gen gives you typed GraphQL queries in OCaml. You send them with
+Lwt, Eio or Async in native programs, or with Lwt in JavaScript.
 
 - **`graphql-select`** builds GraphQL queries from typed **selections**,
   prints them as one document, and decodes the response. It depends only
@@ -9,8 +9,9 @@ or with Lwt in JavaScript.
 - **`graphql-select-openapi`** sends GraphQL requests as operations of
   [openapi-gen](https://github.com/ocaml-sdks/openapi-gen)'s runtime, so
   that its runners, retries and pacing apply to them.
-- **`graphql-gen`** writes, from an API's schema, the modules that typed
-  queries need: one per GraphQL type, with one value per field.
+- **`graphql-gen`** generates, from an API's schema, the modules that
+  typed queries use: one module per GraphQL type, with one value per
+  field.
 
 ## Installing
 
@@ -26,9 +27,9 @@ opam install graphql-select-openapi openapi-lwt-curl
 
 ## Sending a GraphQL request
 
-GraphQL APIs, such as GitHub's API v4, are not described by OpenAPI.
-`Graphql_select_openapi.op` makes a GraphQL request an operation that
-openapi-gen's runners send. It takes a GraphQL document and a jsont
+OpenAPI does not describe GraphQL APIs, such as GitHub's API v4.
+`Graphql_select_openapi.op` turns a GraphQL request into an operation
+that openapi-gen's runners can send. It takes a GraphQL document and a jsont
 codec for its `data`:
 
 ```ocaml
@@ -62,29 +63,32 @@ let viewer_login client =
 ```
 
 `Github_v4` describes the API for the runner: GitHub's base URL, a token
-from `GITHUB_TOKEN`, GitHub's retry rules, and a pacing. The pacing is
-that of the [GitHub SDK](https://github.com/ocaml-sdks/github): at most
-four requests at once,
-and mutations one at a time and a second apart. A GraphQL query, though
-sent with `POST`, does not count as a mutation.
-`Graphql_select_openapi.classify` adds the rate limits that GraphQL
-servers report in a 200 response. `Github` is the runner, here with Lwt;
+from `GITHUB_TOKEN`, GitHub's retry rules, and a **pacing**, which limits
+how many requests go out and how fast. It is the pacing of the
+[GitHub SDK](https://github.com/ocaml-sdks/github), which allows at most
+four requests at once, and sends mutations one at a time, a second
+apart. A GraphQL query does not count as a mutation, even though it is
+sent with `POST`. `Graphql_select_openapi.classify` extends GitHub's
+retry rules to the rate limits that GraphQL servers report in a 200
+response. `Github` is the runner, here with Lwt. The package
 `openapi-lwt-curl` sends its requests with libcurl.
 
-A GraphQL server answers with `data` and `errors`, with status 200 even
-when there are errors. `op` returns both, a partial result when there
-are both. A response with errors and no data fails, and
+A GraphQL server answers with `data` and `errors`, and with status 200
+even when there are errors. When a response has both, `op` returns both,
+as a partial result. A response with errors and no data fails, and
 `Graphql_select_openapi.errors` gives its errors.
-`Graphql_select_openapi.Make (Runner)` follows a connection's pages,
-with `fold_connection`, and those of a typed query with `drain`, as the
-next section shows.
 
-## Typed queries
+A **connection** is a GraphQL list that the server returns one page at a
+time. `Graphql_select_openapi.Make (Runner)` follows the pages of a
+connection with `fold_connection`, and those of a typed query with
+`drain`, as the next section shows.
 
-`Graphql_select` types GraphQL queries. A selection picks fields of one
-GraphQL type, and `let+` and `and+` combine selections. With a module
-for each GraphQL type and a value for each field, a query is valid by
-construction:
+## Typed queries that match the schema
+
+`Graphql_select` gives GraphQL queries OCaml types. A selection picks
+fields of one GraphQL type, and `let+` and `and+` combine selections.
+With a module for each GraphQL type and a value for each field, every
+query that type-checks is valid against the schema:
 
 ```ocaml
 open Github_graphql
@@ -105,17 +109,17 @@ let fetch client = Graphql.query client two_repositories
 ```
 
 This sends one document, which asks for both repositories, and decodes
-the response into a pair. `Github_graphql` is the library of
-`test/graphql-selection/github`, which graphql-gen generated from a part
-of GitHub's schema: see [Generating the modules](doc/generator.md).
+the response into a pair. `Github_graphql` is the library in
+`test/graphql-selection/github`, which graphql-gen generated from part
+of GitHub's schema. [Generating the modules](doc/generator.md) shows
+how.
 
-### Pages
+### Fetching every page of a connection
 
-A connection gives a page of nodes at a time. Each connection field
-that a query can page through has a variant whose name ends in `_paged`,
-such as `Repository.issues_paged`. It gives the page's nodes and the
-query of the next page, and `drain` runs these queries until the last
-page:
+Each connection field that a query can page through has a variant whose
+name ends in `_paged`, such as `Repository.issues_paged`. The variant gives the page's nodes
+and the query for the next page. `drain` runs these queries until the
+last page:
 
 ```ocaml
 let issue_titles client =
@@ -128,19 +132,21 @@ let issue_titles client =
   | Ok (Some page) -> Graphql.drain client page
 ```
 
-The next query of a connection under an object asks for that connection
-alone. GitHub's root field `node` finds the object again by its `id`,
-which the variant selects with the page. So with `Issue.labels_paged`
-inside `Repository.issues_paged`, each issue has its own page of labels,
-and the next pages of an issue's labels come without the repository's
-other issues. `Graphql.drain_all` drains the labels of many issues at
-once: the next pages of a round go out together, ten to a request.
+When a connection belongs to an object, the query for its next page
+asks for that connection alone. It finds the object again by its `id`
+through GitHub's root field `node`, and the `_paged` variant selects
+that `id` along with the page. So with `Issue.labels_paged` inside
+`Repository.issues_paged`, each issue has its own page of labels, and
+the next pages of an issue's labels come without the repository's other
+issues. `Graphql.drain_all` drains the labels of many issues at once.
+It sends the next pages together, ten to a request.
 
-Queries that depend on each other's results run in rounds with
-`Graphql.fetch`, as in Haxl: `let*` waits for the round before, and
-`map_p` puts fetches in the same round. Here, the issues of a
-repository, then the title of each issue that a list of IDs names, in
-one `nodes(ids: ...)` field:
+`Graphql.fetch` runs queries that depend on each other's results in
+**rounds**, as in Haxl, a Haskell library from Facebook. The queries of a
+round go out together. `let*` waits for the previous round, and `map_p`
+puts fetches in the same round. The example below fetches, in one
+round, the issues of a repository and the title of each issue that a
+list of IDs names, in one `nodes(ids: ...)` field:
 
 ```ocaml
 let titles = Issue.lookup Issue.title
@@ -155,14 +161,16 @@ let issues_and_titles client ids =
 ```
 
 Both go out in the same request, each under its own key. A failed fetch
-fails the whole, unless `Fetch.catch` makes it a value.
+fails the whole computation, unless `Fetch.catch` turns the failure into
+a value.
 
-APIs limit what a single request may ask for: GitHub at 500,000 nodes,
-Shopify at 1,000 points. `Graphql_select.Cost` estimates what a query
-costs by an API's rule, and given one, `fetch`, `drain_all` and `lookup`
-put no more queries in a request than its limit allows, and send fewer
-IDs to a lookup whose objects cost much. Here, GitHub's rule with a
-lower limit, since large queries can time out before they reach it:
+APIs limit how much a single request may ask for: GitHub to 500,000
+nodes, Shopify to 1,000 points. `Graphql_select.Cost` estimates the
+cost of a query by an API's rule. When you give such a rule to `fetch`,
+`drain_all` or `lookup`, they put no more queries in a request than the
+rule's limit allows, and send fewer IDs at once to a lookup of costly
+objects. The example below uses GitHub's rule with a lower limit, since
+large queries can time out before they reach GitHub's own:
 
 ```ocaml
 let issues_and_titles' client ids =
@@ -214,8 +222,8 @@ The repository's directories:
 - `test/`: their tests, with the GitHub types of
   `test/graphql-selection/github`, generated from `schema.json` there,
   and the constructs of `test/generator/constructs`;
-- `checks/graphql/`: GraphQL with every runner of openapi-gen, against a
-  fake server (`run.sh`); CI runs it;
+- `checks/graphql/`: GraphQL requests with every runner of openapi-gen,
+  against a fake server (`run.sh`), which CI runs;
 - `doc/`: the generator's guide and the design note.
 
 ## Licence

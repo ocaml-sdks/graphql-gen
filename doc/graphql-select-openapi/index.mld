@@ -1,10 +1,11 @@
 {0 graphql-select-openapi}
 
-Send GraphQL requests with the runners of
-{{:https://github.com/ocaml-sdks/openapi-gen}openapi-gen}: with Lwt, Eio
-or Async, natively, or with Lwt in JavaScript. The package makes each
-request an {b operation}, a value that describes a request and how to
-decode its response, which any runner sends. The requests can be
+Send GraphQL requests with the {b runners} of
+{{:https://github.com/ocaml-sdks/openapi-gen}openapi-gen}, the modules
+that send its requests: with Lwt, Eio or Async, natively, or with Lwt in
+JavaScript. The package turns each request into an {b operation}, a
+value that describes the request and how to decode its response. Any
+runner can send it. The requests can be
 documents written by hand, or typed queries built with graphql-select.
 The runner's credentials, retries, pacing and logs apply to them as they
 do to REST requests.
@@ -41,16 +42,17 @@ This code gets the login of the owner of the client's token, with Lwt:
     Lwt.map Graphql_select_openapi.data
       (Github.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
 ]}
-[Github_v4] describes GitHub's API for the runner: its base URL, a token
-from [GITHUB_TOKEN] for a client made by [Github.Client.from_env ()],
-GitHub's retry rules with the rate limits that GraphQL reports in a
-response with status 200, and a pacing. The pacing lets four requests go
-at once, and spaces {b mutations}, the requests that change something,
-a second apart. [Github] is the runner, with Lwt. [viewer] is the codec of the response's
-[data]. [viewer_login] gives the login, or [Error] with the GraphQL
-errors when the reply has some. When the request fails, for example
-because the response has errors and no data, the promise fails with the
-exception [Openapi_runner.Error].
+[Github_v4] describes GitHub's API for the runner. It gives the base
+URL, and the token that a client made by [Github.Client.from_env ()]
+reads from [GITHUB_TOKEN]. Its retry rules are GitHub's, extended with
+the rate limits that GraphQL reports in a response with status 200. Its
+{b pacing} lets four requests run at once, and spaces {b mutations}, the
+requests that change something, a second apart. [Github] is the runner,
+with Lwt. [viewer] is the codec of the response's [data].
+[viewer_login] gives the login, or [Error] with the GraphQL errors when
+the reply has some. When the request fails, for example because the
+response has errors and no data, the promise fails with the exception
+[Openapi_runner.Error].
 
 {1 Where to start}
 

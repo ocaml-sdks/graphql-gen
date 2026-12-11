@@ -3,8 +3,8 @@
 Typed GraphQL queries for OCaml. You build a query from typed selections
 of fields, print it as one GraphQL document with its variables, and decode
 the server's response into an OCaml value. Each error in the response is
-attached to the field it concerns. The package does no I/O: the package
-graphql-select-openapi sends the queries.
+attached to the field it concerns. The package does no I/O. To send the
+queries, use the package graphql-select-openapi.
 
 {1 A query in a few lines}
 
