@@ -44,6 +44,7 @@ scalars:
   Int as int "-7": -7
   Int as int 1.5: error: 1.5 is not Int
   Int as int "9223372036854775807": error: 9223372036854775807 is beyond the largest int (4611686018427387903)
+  Int as int "-9223372036854775808": error: -9223372036854775808 is below the smallest int (-4611686018427387904)
   Int as int written: 42
   BigInt written: "9223372036854775807"
   DateTime "2026-12-02T10:15:40Z": 2026-12-02T10:15:40.000000000-00:00
@@ -82,6 +83,8 @@ query($owner: String!, $name: String!, $first: Int) {
 }
   ok: 1 item(s)
   error: cannot decode at repository.issues.nodes.0.item: Issue is not a PullRequest
+  mapped error: null at repository.issues.nodes.0.item
+  mapped error: cannot decode at repository.issues.nodes.0.item: Issue is not a PullRequest
 is_mutation:
   "{ viewer { login } }"                                       false
   "query Q { viewer { login } }"                               false
@@ -93,3 +96,8 @@ is_mutation:
   "subscription S { s }"                                       false
   "mutationX { a }"                                            true
   "query Q { unbalanced"                                       true
+  "query Q($i: In = { a: 1 }) { viewer { login } }"            false
+  "query Q @dir(x: { a: 1 }) { viewer { login } }"             false
+  "query Q } { viewer { login } }"                             true
+  "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } query Q { viewer { ...F } }" false
+  "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } mutation M { x }" true

@@ -176,10 +176,11 @@ type failure = [ Graphql_select.Error.t | `Failed of Openapi_runner.error ]
 val failure : Openapi_runner.error -> failure
 (** [failure e] is the failure for the runner's error [e]: [`Rejected]
     when [e] is an [Openapi_runner.Unexpected] error whose body has
-    GraphQL errors and whose status is below 500, and [`Failed e]
-    otherwise, rate limits included. A server error is a failed request
-    even when its body has GraphQL errors: GitHub, for one, answers 502
-    with errors when a query takes more than 10 seconds. *)
+    GraphQL errors and whose status is 2xx or 400, and [`Failed e]
+    otherwise, rate limits and authentication errors (401, 403) included.
+    A server error is a failed request even when its body has GraphQL
+    errors: GitHub, for one, answers 502 with errors when a query takes
+    more than 10 seconds. *)
 
 val failure_errors : failure -> Graphql_select.Response.error list
 (** [failure_errors f] is the GraphQL errors of the failure [f], if any:
@@ -299,10 +300,11 @@ module Fetch : sig
       [nodes] gives [null] without an error, as for an object that has
       gone. The lookups of a round whose [nodes] give the same document,
       IDs aside, ask for their IDs together, each once, in one [nodes]
-      field, whether [nodes] is one value or is made for each. Each lookup
-      decodes the field's objects with its own selection, up to
-      {!Make.fetch}'s [ids] of them: for thousands of objects of one
-      selection, {!Make.lookup}, which decodes each once, is cheaper. *)
+      field, whether [nodes] is one value or is made for each. Partially
+      applying [fetch_node nodes] once (for example,
+      [let get = fetch_node (Issue.lookup sel) in map_p get ids]) computes
+      its key once and decodes each chunk of up to {!Make.fetch}'s [ids]
+      objects once rather than once per ID. *)
 
   val return : 'a -> 'a t
   (** [return v] fetches nothing and gives [v]. *)

@@ -1,7 +1,5 @@
 # GitHub GraphQL SDK for OCaml: design
 
-Dec 2, 2026 · @Jérôme
-
 ## Summary
 
 This note describes an OCaml SDK for GitHub's GraphQL API, and the
@@ -19,9 +17,9 @@ The design has four layers:
 2. **Queries**: complete operations, also applicative, so that queries
    combined with `and+` at the root are sure to be a single request.
 3. **Executor**: runs queries in rounds, and batches independent fetches,
-   lookups by ID and the requests for further pages. An effect handler
-   lets users write direct-style code, over any of the runners: Lwt, Eio,
-   Async or fetch.
+   lookups by ID and the requests for further pages. A Haxl-style `Fetch`
+   monad lets users compose dependent and parallel fetches over any of
+   the runners: Lwt, Eio, Async or fetch.
 4. **Optional front-end**: literal `.graphql` files compiled to layer 1
    by a dune rule. Deferred until there is demand.
 
@@ -39,8 +37,8 @@ and the runners are shared, not rewritten.
 The generator exists too, as a first version: the `graphql-gen`
 package writes the modules of a schema's types from its introspection.
 The tests' GitHub types, in `test/graphql-selection/github`, are
-generated from a part of GitHub's schema. The executor exists, without
-the splitting of a query before it is sent; the front-end is planned.
+generated from a part of GitHub's schema. The executor exists, with
+cost-based splitting before requests are sent; the front-end is planned.
 Each section below says what exists.
 
 ## Goals and non-goals
@@ -87,8 +85,8 @@ with `fold_pages` for typed queries, and with `drain` for the pages that
 the `_paged` variants give.
 
 ```
- Executor (planned)          API modules (generated         .graphql front-end
-   effect handler              by graphql-gen)                (optional, planned)
+ Executor (Fetch.t)          API modules (generated         .graphql front-end
+   Make.fetch / drain_all      by graphql-gen)                (optional, planned)
             │                             │                            │
             ▼                             ▼                            │
    Queries (Query.t, Mutation.t) ──▶ Selections (Selection.t) ◀────────┘
@@ -592,15 +590,12 @@ better than retries, which a client made with `~retry:no_retry`, such as
 `Github.Client.make ~retry:Github.no_retry auth` with the README's
 `Github`, does not make.
 
-### Without the handler
+### Single queries without `Fetch`
 
-`Client.run : Client.t -> 'a Query.t -> ('a, Error.t) result io` is to
-send a single query, with no handler: it is
-`Graphql_select_openapi.Query.op` sent by the runner. It still merges
-the queries combined with `and+` at the root. That exists today as
-`Graphql_select_openapi.Make (Runner).query client q`, whose
-error type, `Graphql_select_openapi.failure`, adds the request's own
-failures to `Error.t`.
+`Graphql_select_openapi.Make (Runner).query client q` sends a single
+query directly without `Fetch`, returning `('a, failure) result io`
+(where `failure` extends `Error.t` with the request's own failures). It
+still merges queries combined with `and+` at the root.
 
 The executor, `Make.fetch`, runs a `Fetch.t` with any runner, Lwt's
 included, on OCaml 4.14 and under js\_of\_ocaml and wasm\_of\_ocaml
@@ -792,14 +787,13 @@ What this asks of the design:
    tests decode canned responses. `checks/graphql` also runs
    `Graphql_select_openapi` with every runner against a fake server,
    with documents written by hand.
-2. **Generator.** A first version: `graphql-gen` writes the modules of
-   GitHub's and Cloudflare's whole schemas, which compile, and the
-   tests' GitHub types are generated. Measurements are under "Size".
-   Left to do: a mode for a subset of the types, and the generated
-   GitHub bindings' own repository.
-3. **Clients.** Mostly there: `Graphql_select_openapi` already runs over
-   every runner with the REST bindings' authentication, retries and
-   pacing. What remains is `Client.run`, a thin layer over it.
+2. **Generator.** Done: `graphql-gen` writes the modules of GitHub's,
+   Cloudflare's and Shopify's schemas, supports `--keep` subsets, and
+   generates the tests' GitHub types. Measurements are under "Size".
+   Left to do: the generated GitHub bindings' own repository.
+3. **Clients.** Done: `Graphql_select_openapi.Make` runs queries,
+   mutations, pagination and lookups over every runner with the REST
+   bindings' authentication, retries and pacing.
 4. **Executor.** Mostly there: `Make.fetch` runs a `Fetch.t` in rounds
    over any runner, with batched lookups by ID, and `drain_all` and
    `Fetch.drain` get the next pages of many parents in one request. Left

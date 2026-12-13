@@ -275,4 +275,4 @@ let () =
         | `Rejected _ -> "rejected"
         | `Failed _ -> "failed request"
         | _ -> "other"))
-    [ 200; 400; 502 ]
+    [ 200; 400; 401; 403; 502 ]

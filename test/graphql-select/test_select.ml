@@ -148,7 +148,13 @@ let () =
   enc "Int" Scalar.int 3000000001L;
   List.iter
     (dec "Int as int" Scalar.small_int Format.pp_print_int)
-    [ "42"; {|"-7"|}; "1.5"; {|"9223372036854775807"|} ];
+    [
+      "42";
+      {|"-7"|};
+      "1.5";
+      {|"9223372036854775807"|};
+      {|"-9223372036854775808"|};
+    ];
   enc "Int as int" Scalar.small_int 42;
   enc "BigInt" Scalar.big_int 9223372036854775807L;
   let time = Ptime.pp_rfc3339 ~frac_s:9 () in
@@ -223,6 +229,35 @@ let () =
     [
       {|{"data":{"repository":{"issues":{"nodes":[{"item":{"__typename":"PullRequest","state":"MERGED"}}]}}}}|};
       {|{"data":{"repository":{"issues":{"nodes":[{"item":{"__typename":"Issue"}}]}}}}|};
+    ];
+  (* A mapped type condition that holds but yields None reports Null, not
+     "PullRequest is not a PullRequest". *)
+  let opt_state : (string option, union) Selection.t =
+    Field.scalar "state" "PullRequestState" Field.named Jsont.string
+  in
+  let q_mapped =
+    repository ~owner:"ocaml" ~name:"dune"
+      (issues ~first:1
+         (item
+            (Selection.required
+               (Selection.map Option.join
+                  (Field.on "PullRequest" [ "PullRequest" ] opt_state)))))
+  in
+  List.iter
+    (fun body ->
+      match
+        Jsont_bytesrw.decode_string (Response.reply_jsont Jsont.json) body
+      with
+      | Error e -> print_endline ("cannot parse: " ^ e)
+      | Ok reply -> (
+          match Query.decode q_mapped reply with
+          | Ok l ->
+              Printf.printf "  mapped ok: %d item(s)\n"
+                (List.length (Option.value l ~default:[]))
+          | Error e -> Format.printf "  mapped error: %a@." pp_error_t e))
+    [
+      {|{"data":{"repository":{"issues":{"nodes":[{"item":{"__typename":"PullRequest","state":null}}]}}}}|};
+      {|{"data":{"repository":{"issues":{"nodes":[{"item":{"__typename":"Issue"}}]}}}}|};
     ]
 
 (* Whether a document has a mutation, wherever its operation is. *)
@@ -242,4 +277,10 @@ let () =
       "subscription S { s }";
       "mutationX { a }";
       "query Q { unbalanced";
+      "query Q($i: In = { a: 1 }) { viewer { login } }";
+      "query Q @dir(x: { a: 1 }) { viewer { login } }";
+      "query Q } { viewer { login } }";
+      "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } query Q { viewer \
+       { ...F } }";
+      "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } mutation M { x }";
     ]

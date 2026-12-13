@@ -31,4 +31,6 @@ connection:
 failure:
   HTTP 200 with GraphQL errors: rejected
   HTTP 400 with GraphQL errors: rejected
+  HTTP 401 with GraphQL errors: failed request
+  HTTP 403 with GraphQL errors: failed request
   HTTP 502 with GraphQL errors: failed request

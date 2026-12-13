@@ -196,7 +196,7 @@ type arg = { a_name : string; a_type : string; a_value : Jsont.json }
 type node =
   | Fld of fld
   | Typename
-  | Cond of string * node list  (** [... on T { ... }] *)
+  | Cond of string * string list * node list  (** [... on T { ... }] *)
 
 (* The arguments and the type name of a field are put in their query form
    when the query is built ([resolve]), not when the field is: a field
@@ -221,13 +221,61 @@ type res = Key of string * res array | Frag of res array
    field's. *)
 type directive = { d_name : string; d_args : arg list }
 
+(* An object's members: small objects stay lists; larger ones use a hash
+   table so decoding big root batches stays O(N) instead of O(N^2). *)
+type obj = List of Jsont.object' | Table of (string, Jsont.json) Hashtbl.t
+
+let of_object (mems : Jsont.object') =
+  let rec longer_than n = function
+    | [] -> false
+    | _ :: l -> n <= 0 || longer_than (n - 1) l
+  in
+  if longer_than 16 mems then (
+    let t = Hashtbl.create (List.length mems) in
+    List.iter (fun ((n, _), v) -> Hashtbl.replace t n v) mems;
+    Table t)
+  else List mems
+
 (* The errors of a reply, those already attributed to a [null], and the
    directives of the operation, which the queries of the next pages keep. *)
 type env = { errors : G.error array; used : bool array; dirs : directive list }
-type 'a dec = env -> G.path_item list -> Jsont.object' -> res array -> int -> 'a
+type 'a dec = env -> G.path_item list -> obj -> res array -> int -> 'a
 (* [dec env rpath obj rs off]: [rpath] is the object's path, reversed,
    [obj] its members, [rs.(off)...] the resolutions of the selection's
    nodes. *)
+
+let rec strip_prefix p l =
+  match (p, l) with
+  | [], rest -> Some rest
+  | x :: p, y :: l when x = y -> strip_prefix p l
+  | _ -> None
+
+let is_prefix p l = strip_prefix p l <> None
+let rec strip_indices = function G.Index _ :: l -> strip_indices l | l -> l
+
+(* Whether a response path suffix [tail] leads into one of the resolutions
+   [rs.(off .. off + len - 1)], so that a caught failure claims sibling
+   errors under the caught selection without claiming errors under an
+   uncaught selection merged on the same ancestor. *)
+let rec res_owns rs off len tail =
+  let rec go i =
+    if i >= off + len then false
+    else
+      let hit =
+        match rs.(i) with
+        | Frag c -> res_owns c 0 (Array.length c) tail
+        | Key (k, c) -> (
+            match tail with
+            | G.Field k' :: rest when k' = k -> (
+                match strip_indices rest with
+                | [] -> true
+                | sub -> Array.length c > 0 && res_owns c 0 (Array.length c) sub
+                )
+            | _ -> false)
+      in
+      hit || go (i + 1)
+  in
+  go off
 
 module Selection = struct
   type (+'a, +'k) t = {
@@ -281,15 +329,32 @@ module Selection = struct
       s with
       dec =
         (fun env rp obj rs off ->
-          try Ok (s.dec env rp obj rs off) with Fail e -> Error e);
+          try Ok (s.dec env rp obj rs off)
+          with Fail e ->
+            let path = List.rev rp in
+            Array.iteri
+              (fun i (err : G.error) ->
+                if not env.used.(i) then
+                  match strip_prefix path err.path with
+                  | Some tail when res_owns rs off s.len tail ->
+                      env.used.(i) <- true
+                  | _ -> ())
+              env.errors;
+            Error e);
     }
 
   let fail rp message = raise (Fail (`Decode (List.rev rp, message)))
 
-  let member rp (obj : Jsont.object') k =
-    match List.find_opt (fun ((n, _), _) -> n = k) obj with
-    | Some (_, v) -> v
-    | None -> fail rp ("no member " ^ k)
+  let member rp (obj : obj) k =
+    match obj with
+    | List mems -> (
+        match List.find_opt (fun ((n, _), _) -> n = k) mems with
+        | Some (_, v) -> v
+        | None -> fail rp ("no member " ^ k))
+    | Table t -> (
+        match Hashtbl.find_opt t k with
+        | Some v -> v
+        | None -> fail rp ("no member " ^ k))
 
   let read_typename rp obj k =
     let rp = G.Field k :: rp in
@@ -308,12 +373,13 @@ module Selection = struct
               match s.nodes with
               | [ Fld _ ] ->
                   raise (Fail (`Null (List.rev (G.Field (key rs.(off)) :: rp))))
-              | [ Typename; Cond (tname, _) ] ->
-                  (* A type condition that does not hold: nothing is null. *)
-                  fail rp
-                    (Printf.sprintf "%s is not a %s"
-                       (read_typename rp obj (key rs.(off)))
-                       tname)
+              | [ Typename; Cond (tname, possible, _) ] ->
+                  let actual = read_typename rp obj (key rs.(off)) in
+                  if List.mem actual possible then
+                    raise (Fail (`Null (List.rev rp)))
+                  else
+                    (* A type condition that does not hold: nothing is null. *)
+                    fail rp (Printf.sprintf "%s is not a %s" actual tname)
               | _ -> raise (Fail (`Null (List.rev rp)))));
     }
 
@@ -325,12 +391,6 @@ module Selection = struct
       dirs = [];
     }
 end
-
-let rec is_prefix p l =
-  match (p, l) with
-  | [], _ -> true
-  | x :: p, y :: l -> x = y && is_prefix p l
-  | _ :: _, [] -> false
 
 (* A [null] at [rpath]: fails with the errors at or under it, if any. *)
 let null env rpath =
@@ -419,12 +479,13 @@ module Field = struct
           a.value)
       l
 
-  let field ?(args = []) name tname ty sub dec : (_, _) Selection.t =
+  let field ?(args = []) ?(dirs = []) name tname ty sub dec : (_, _) Selection.t
+      =
     let f : fld = { name; args; tname; wrap = ty.wrap; sub } in
     {
       nodes = [ Fld f ];
       len = 1;
-      dirs = [];
+      dirs;
       dec =
         (fun env rp obj rs off ->
           let k = Selection.key rs.(off) in
@@ -442,9 +503,10 @@ module Field = struct
         | Error e -> Selection.fail rp (json_error e))
 
   let obj ?args name tname ty (sel : (_, _) Selection.t) =
-    field ?args name tname ty (Some sel.nodes) (fun rs env rp j ->
+    field ?args ~dirs:sel.dirs name tname ty (Some sel.nodes)
+      (fun rs env rp j ->
         match j with
-        | Object (obj, _) -> sel.dec env rp obj rs 0
+        | Object (obj, _) -> sel.dec env rp (of_object obj) rs 0
         | _ -> Selection.fail rp "not an object")
 
   let directive name args (sel : (_, _) Selection.t) : (_, _) Selection.t =
@@ -452,9 +514,9 @@ module Field = struct
 
   let on tname possible (sel : (_, _) Selection.t) : (_, _) Selection.t =
     {
-      nodes = [ Typename; Cond (tname, sel.nodes) ];
+      nodes = [ Typename; Cond (tname, possible, sel.nodes) ];
       len = 2;
-      dirs = [];
+      dirs = sel.dirs;
       dec =
         (fun env rp obj rs off ->
           if
@@ -470,17 +532,19 @@ module Field = struct
     possible : string list;
     nodes : node list;
     cdec : 'a dec;
+    cdirs : directive list;
   }
 
   let case tname possible (sel : (_, _) Selection.t) =
-    { tname; possible; nodes = sel.nodes; cdec = sel.dec }
+    { tname; possible; nodes = sel.nodes; cdec = sel.dec; cdirs = sel.dirs }
 
   let cases l ~other : (_, _) Selection.t =
     let l = List.filter_map Fun.id l in
     {
-      nodes = Typename :: List.map (fun c -> Cond (c.tname, c.nodes)) l;
+      nodes =
+        Typename :: List.map (fun c -> Cond (c.tname, c.possible, c.nodes)) l;
       len = 1 + List.length l;
-      dirs = [];
+      dirs = List.concat_map (fun c -> c.cdirs) l;
       dec =
         (fun env rp obj rs off ->
           let t = Selection.read_typename rp obj (Selection.key rs.(off)) in
@@ -550,10 +614,10 @@ module Scalar = struct
   let small_int =
     Jsont.map ~kind:"Int"
       ~dec:(fun v ->
-        if
-          Int64.compare v (Int64.of_int min_int) < 0
-          || Int64.compare v (Int64.of_int max_int) > 0
-        then fail "%Ld is beyond the largest int (%d)" v max_int
+        if Int64.compare v (Int64.of_int min_int) < 0 then
+          fail "%Ld is below the smallest int (%d)" v min_int
+        else if Int64.compare v (Int64.of_int max_int) > 0 then
+          fail "%Ld is beyond the largest int (%d)" v max_int
         else Int64.to_int v)
       ~enc:Int64.of_int int
 
@@ -825,15 +889,19 @@ type group = {
   gtyp : string;
   leaf : bool;
   conds : string list;  (** The type conditions it is under, innermost first. *)
-  member : int;
-      (** The query of a batch that it belongs to, at the root of a batch; 0 elsewhere. *)
   mutable key : string;
   mutable occs : (node list * res array ref) list;  (** Reversed. *)
   mutable block : block option;  (** The merged sub-selection. *)
   mutable vars : string list option;  (** Assigned when printed. *)
 }
 
-and block = { mutable items : item list  (** Reversed. *) }
+and block = {
+  mutable items : item list;  (** Reversed. *)
+  mutable has_typename : bool;
+  gids : (int, unit) Hashtbl.t;
+  conds_map : (string, block) Hashtbl.t;
+}
+
 and item = I_group of group | I_typename | I_cond of string * block
 
 type skeleton =
@@ -849,11 +917,20 @@ let same_args a b =
          && Jsont.Json.equal x.a_value y.a_value)
        a b
 
+let new_block () =
+  {
+    items = [];
+    has_typename = false;
+    gids = Hashtbl.create 4;
+    conds_map = Hashtbl.create 2;
+  }
+
 (* [members]: in a batch, the query that each node of [nodes] belongs to.
    Fields merge only within one query, so that each query's root fields
    have response keys of their own. *)
 let rec resolve ~merge ?members nodes =
   let groups = ref [] and n = ref 0 in
+  let by_name = Hashtbl.create 17 in
   (* Leaves merge across type conditions (they are the same field), and
      fields with a sub-selection only under the same ones: elsewhere, they
      get their own response key rather than the sub-selections of the
@@ -861,14 +938,17 @@ let rec resolve ~merge ?members nodes =
   let group member conds (f : fld) =
     let args = Field.present f.args and typ = f.wrap f.tname in
     let leaf = f.sub = None in
+    let key = (member, f.name) in
     match
       if merge then
-        List.find_opt
-          (fun g ->
-            g.member = member && g.gname = f.name && g.gtyp = typ
-            && g.leaf = leaf && same_args g.gargs args
-            && (leaf || g.conds = conds))
-          !groups
+        match Hashtbl.find_opt by_name key with
+        | None -> None
+        | Some candidates ->
+            List.find_opt
+              (fun g ->
+                g.gtyp = typ && g.leaf = leaf && same_args g.gargs args
+                && (leaf || g.conds = conds))
+              candidates
       else None
     with
     | Some g -> g
@@ -882,7 +962,6 @@ let rec resolve ~merge ?members nodes =
             gtyp = typ;
             leaf;
             conds;
-            member;
             key = f.name;
             occs = [];
             block = None;
@@ -890,29 +969,29 @@ let rec resolve ~merge ?members nodes =
           }
         in
         groups := g :: !groups;
+        if merge then
+          Hashtbl.replace by_name key
+            (g :: Option.value ~default:[] (Hashtbl.find_opt by_name key));
         g
   in
   let add block item =
-    let present =
-      List.exists
-        (fun i ->
-          match (i, item) with
-          | I_group g, I_group g' -> g.gid = g'.gid
-          | I_typename, I_typename -> true
-          | _ -> false)
-        block.items
-    in
-    if not present then block.items <- item :: block.items
+    match item with
+    | I_group g ->
+        if not (Hashtbl.mem block.gids g.gid) then (
+          Hashtbl.add block.gids g.gid ();
+          block.items <- item :: block.items)
+    | I_typename ->
+        if not block.has_typename then (
+          block.has_typename <- true;
+          block.items <- item :: block.items)
+    | I_cond _ -> block.items <- item :: block.items
   in
   let cond block t =
-    match
-      List.find_map
-        (function I_cond (t', b) when t' = t -> Some b | _ -> None)
-        block.items
-    with
+    match Hashtbl.find_opt block.conds_map t with
     | Some b -> b
     | None ->
-        let b = { items = [] } in
+        let b = new_block () in
+        Hashtbl.add block.conds_map t b;
         block.items <- I_cond (t, b) :: block.items;
         b
   in
@@ -930,7 +1009,7 @@ let rec resolve ~merge ?members nodes =
            | Typename ->
                add block I_typename;
                S_typename
-           | Cond (t, nodes) ->
+           | Cond (t, _, nodes) ->
                let members =
                  Option.map
                    (fun a -> Array.make (List.length nodes) a.(i))
@@ -939,11 +1018,17 @@ let rec resolve ~merge ?members nodes =
                S_cond (walk ?members (t :: conds) (cond block t) nodes))
          nodes)
   in
-  let top = { items = [] } in
+  let top = new_block () in
   let sk = walk ?members [] top nodes in
   let groups = List.rev !groups in
   (* Response keys: a field's name, unless several groups have it. *)
-  let count name = List.length (List.filter (fun g -> g.gname = name) groups) in
+  let counts = Hashtbl.create 17 in
+  List.iter
+    (fun g ->
+      let c = Option.value (Hashtbl.find_opt counts g.gname) ~default:0 in
+      Hashtbl.replace counts g.gname (c + 1))
+    groups;
+  let count name = Option.value (Hashtbl.find_opt counts name) ~default:0 in
   let used = Hashtbl.create 17 in
   Hashtbl.replace used "__typename" ();
   List.iter
@@ -1116,15 +1201,17 @@ module Request = struct
       | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true
       | _ -> false
     in
+    let rec skip_comment i =
+      if i >= n then n
+      else
+        match query.[i] with '\n' | '\r' -> i + 1 | _ -> skip_comment (i + 1)
+    in
     let rec skip i =
       if i >= n then i
       else
         match query.[i] with
         | ' ' | '\t' | '\n' | '\r' | ',' -> skip (i + 1)
-        | '#' -> (
-            match String.index_from_opt query i '\n' with
-            | Some j -> skip (j + 1)
-            | None -> n)
+        | '#' -> skip (skip_comment (i + 1))
         | _ -> i
     in
     let word i =
@@ -1134,25 +1221,38 @@ module Request = struct
       done;
       (String.sub query i (!j - i), !j)
     in
-    (* The index after the selection set that starts at or after [i]. *)
+    (* The index after the selection set that starts at or after [i].
+       Input object literals [{ ... }] only appear inside [( ... )], so
+       braces inside parentheses do not open or close the selection set. *)
     let after_block i =
-      let rec go i depth =
+      let rec go i depth parens =
         if i >= n then None
         else
           match query.[i] with
-          | '{' -> go (i + 1) (depth + 1)
-          | '}' -> if depth = 1 then Some (i + 1) else go (i + 1) (depth - 1)
-          | '#' -> (
-              match String.index_from_opt query i '\n' with
-              | Some j -> go (j + 1) depth
-              | None -> None)
+          | '(' -> go (i + 1) depth (parens + 1)
+          | ')' -> if parens = 0 then None else go (i + 1) depth (parens - 1)
+          | '{' ->
+              if parens > 0 then go (i + 1) depth parens
+              else go (i + 1) (depth + 1) 0
+          | '}' ->
+              if parens > 0 then go (i + 1) depth parens
+              else if depth = 0 then None
+              else if depth = 1 then Some (i + 1)
+              else go (i + 1) (depth - 1) 0
+          | '#' -> go (skip_comment (i + 1)) depth parens
           | '"' when i + 2 < n && query.[i + 1] = '"' && query.[i + 2] = '"' ->
               let rec block j =
                 if j + 2 >= n then None
-                else if query.[j] = '\\' then block (j + 2)
+                else if
+                  query.[j] = '\\'
+                  && j + 3 < n
+                  && query.[j + 1] = '"'
+                  && query.[j + 2] = '"'
+                  && query.[j + 3] = '"'
+                then block (j + 4)
                 else if
                   query.[j] = '"' && query.[j + 1] = '"' && query.[j + 2] = '"'
-                then go (j + 3) depth
+                then go (j + 3) depth parens
                 else block (j + 1)
               in
               block (i + 3)
@@ -1162,13 +1262,13 @@ module Request = struct
                 else
                   match query.[j] with
                   | '\\' -> str (j + 2)
-                  | '"' -> go (j + 1) depth
+                  | '"' -> go (j + 1) depth parens
                   | _ -> str (j + 1)
               in
               str (i + 1)
-          | _ -> go (i + 1) depth
+          | _ -> go (i + 1) depth parens
       in
-      go i 0
+      go i 0 0
     in
     let rec definitions i =
       let i = skip i in
@@ -1195,7 +1295,7 @@ let directives (l : directive list) =
     (fun acc d ->
       match List.find_opt (fun e -> e.d_name = d.d_name) acc with
       | None -> acc @ [ d ]
-      | Some e when e.d_args = d.d_args -> acc
+      | Some e when same_args e.d_args d.d_args -> acc
       | Some _ ->
           invalid_arg
             (Printf.sprintf
@@ -1296,7 +1396,7 @@ let decode_plan plan (sel : (_, _) Selection.t) (reply : Jsont.json G.reply) =
           dirs = plan.dirs;
         }
       in
-      match sel.dec env [] obj plan.res 0 with
+      match sel.dec env [] (of_object obj) plan.res 0 with
       | v -> (
           match List.filteri (fun i _ -> not env.used.(i)) reply.errors with
           | [] -> Ok v
@@ -1320,6 +1420,14 @@ module Cost = struct
     scale : int;
     max : int;
   }
+
+  let sat_add a b =
+    if a > 0 && b > max_int - a then max_int
+    else if a < 0 && b < min_int - a then min_int
+    else a + b
+
+  let sat_mul a b =
+    if a <= 0 || b <= 0 then 0 else if a > max_int / b then max_int else a * b
 
   let make ?(fragments = `Sum) ?(scale = 1) ~max field =
     if scale < 1 then invalid_arg "Graphql_select.Cost.make: scale < 1";
@@ -1350,14 +1458,13 @@ module Cost = struct
                   leaf = g.leaf;
                 }
               in
-              (fields + t.field f ~sub, conds))
+              (sat_add fields (t.field f ~sub), conds))
         (0, []) (items block)
     in
-    fields
-    +
-    match t.fragments with
-    | `Sum -> List.fold_left ( + ) 0 conds
-    | `Max -> List.fold_left Stdlib.max 0 conds
+    sat_add fields
+      (match t.fragments with
+      | `Sum -> List.fold_left sat_add 0 conds
+      | `Max -> List.fold_left Stdlib.max 0 conds)
 
   let units t (sel : (_, _) Selection.t) =
     let _, block = resolve ~merge:true sel.nodes in
@@ -1365,7 +1472,7 @@ module Cost = struct
 
   let estimate t sel =
     let u = units t sel in
-    (u + t.scale - 1) / t.scale
+    if u <= 0 then 0 else ((u - 1) / t.scale) + 1
 
   let limit t = t.max / t.scale
 
@@ -1374,7 +1481,10 @@ module Cost = struct
     List.find_map
       (fun (k, (v : Jsont.json)) ->
         match (k, v) with
-        | ("first" | "last"), Number (n, _) -> Some (int_of_float n)
+        | ("first" | "last"), Number (n, _) when Float.is_finite n ->
+            if n <= 0. then Some 0
+            else if n >= float_of_int max_int then Some max_int
+            else Some (int_of_float n)
         | _ -> None)
       f.args
 
@@ -1384,10 +1494,11 @@ module Cost = struct
        around it. A lookup's [nodes(ids: ...)] counts its IDs as a page. *)
     make ~max (fun f ~sub ->
         match page f with
-        | Some n -> n * (1 + sub)
+        | Some n -> sat_mul n (sat_add 1 sub)
         | None -> (
             match (f.name, List.assoc_opt "ids" f.args) with
-            | "nodes", Some (Array (l, _)) -> List.length l * (1 + sub)
+            | "nodes", Some (Array (l, _)) ->
+                sat_mul (List.length l) (sat_add 1 sub)
             | _ -> sub))
 
   let shopify ?(max = 1000) () =
@@ -1396,7 +1507,8 @@ module Cost = struct
        an object 1 point, a scalar 0, a connection 2 and, for its nodes,
        their cost times about twice the logarithm of its page size; the
        objects of a connection's [edges] and [pageInfo] cost nothing, and
-       of type conditions, the dearest counts. *)
+       of type conditions, the dearest counts. A lookup's [nodes(ids: ...)]
+       counts 1 plus its IDs times each node's cost. *)
     make ~fragments:`Max ~max (fun f ~sub ->
         if f.leaf then 0
         else
@@ -1409,19 +1521,27 @@ module Cost = struct
                     (int_of_float
                        (Float.floor (2. *. Float.log (float_of_int n))))
               in
-              2 + (m * sub)
-          | None ->
-              (if f.name = "edges" || f.name = "pageInfo" then 0 else 1) + sub)
+              sat_add 2 (sat_mul m sub)
+          | None -> (
+              match (f.name, List.assoc_opt "ids" f.args) with
+              | "nodes", Some (Array (l, _)) ->
+                  sat_add 1 (sat_mul (List.length l) (sat_add 1 sub))
+              | _ ->
+                  sat_add
+                    (if f.name = "edges" || f.name = "pageInfo" then 0 else 1)
+                    sub))
 
   let linear ?(max = 10_000) () =
     (* Linear's complexity, as its documentation gives it, in tenths: a
        property 0.1, an object 1, and a connection its page size, 50 by
-       default, times its nodes'. *)
-    make ~scale:10 ~max:(max * 10) (fun f ~sub ->
+       default, times its nodes'; [pageInfo] is not multiplied by the page
+       size. *)
+    make ~scale:10 ~max:(sat_mul max 10) (fun f ~sub ->
         if f.leaf then 1
+        else if f.name = "pageInfo" then 0
         else if String.ends_with ~suffix:"Connection" f.type_name then
-          Option.value (page f) ~default:50 * sub
-        else 10 + sub)
+          sat_mul (Option.value (page f) ~default:50) sub
+        else sat_add 10 sub)
 end
 
 module Root (M : sig
@@ -1475,6 +1595,7 @@ let decode_batch plan (sels : (_, _) Selection.t list)
         List.iter (fun i -> env.used.(i) <- true) l;
         List.map (fun i -> errors.(i)) l
       in
+      let obj = of_object obj in
       let _, results =
         List.fold_left
           (fun (off, acc) (s : _ Selection.t) ->
@@ -1618,7 +1739,13 @@ module Lookup = struct
                         null env rp;
                         Ok None
                     | _ -> Ok (Some (f env rp x))
-                  with Fail e -> Error e)
+                  with Fail e ->
+                    let path = List.rev rp in
+                    Array.iteri
+                      (fun j (err : G.error) ->
+                        if is_prefix path err.path then env.used.(j) <- true)
+                      env.errors;
+                    Error e)
                 l
           | Null _ ->
               null env rp;

@@ -1581,3 +1581,174 @@ let () =
           (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
           l))
     (List.length client.answers)
+
+(* Regression tests: Selection.catch with sibling errors (without masking
+   uncaught merged siblings), Lookup.nodes with multiple errors on one node,
+   directives propagated through obj/on/cases and compared ignoring Meta.t,
+   401/403 not splitting batches, hoisted fetch_node decoding once, and Cost
+   edge cases (Linear pageInfo, Shopify nodes(ids:), GitHub saturation). *)
+let () =
+  print_endline "==== Selection.catch with sibling errors";
+  let q_catch =
+    let+ r =
+      Selection.catch
+        (Query.repository ~owner:"ocaml" ~name:"dune"
+           (let+ i = Selection.required (Repository.issue ~number:1 Issue.title)
+            and+ p = Repository.pull_request ~number:1 Pull_request.title in
+            (i, p)))
+    and+ v = Query.viewer User.login in
+    (r, v)
+  in
+  show
+    (fun ppf (r, v) ->
+      Format.fprintf ppf "%a, viewer %s"
+        (pp_result
+           (pp_opt (fun ppf (i, p) ->
+                Format.fprintf ppf "%s/%s" i (Option.value p ~default:"-"))))
+        r v)
+    "sibling errors inside catch do not leak" (O.Query.op q_catch)
+    {|{"data":{"repository":{"issue":null,"pullRequest":null},"viewer":{"login":"octocat"}},
+       "errors":[{"message":"no issue","path":["repository","issue"]},
+                 {"message":"no pull request","path":["repository","pullRequest"]}]}|};
+  let q_merged =
+    let+ a =
+      Selection.catch
+        (Query.repository ~owner:"ocaml" ~name:"dune"
+           (Selection.required (Repository.issue ~number:1 Issue.title)))
+    and+ b =
+      Query.repository ~owner:"ocaml" ~name:"dune"
+        (Repository.pull_request ~number:1 Pull_request.title)
+    in
+    (a, b)
+  in
+  show
+    (fun ppf (a, b) ->
+      Format.fprintf ppf "%a, %a"
+        (pp_result (pp_opt Format.pp_print_string))
+        a
+        (pp_opt (pp_opt Format.pp_print_string))
+        b)
+    "catch does not swallow error of uncaught merged sibling"
+    (O.Query.op q_merged)
+    {|{"data":{"repository":{"issue":null,"pullRequest":{"title":"P"}}},
+       "errors":[{"message":"no issue","path":["repository","issue"]},
+                 {"message":"odd","path":["repository","pullRequest","title"]}]}|};
+  print_endline "==== Lookup.nodes with multiple errors on one node";
+  let sel =
+    let+ a = Issue.author Actor.login
+    and+ l = Issue.labels ~first:1 (Connection.nodes Label.name) in
+    (a, l)
+  in
+  let ids = [ Id.of_string "I_1"; Id.of_string "I_2" ] in
+  show
+    (pp_list
+       (pp_result
+          (pp_opt (fun ppf (a, l) ->
+               Format.fprintf ppf "by %s (%d)"
+                 (Option.value a ~default:"-")
+                 (List.length (Option.value l ~default:[]))))))
+    "two errors on node 1 stay isolated to node 1"
+    (O.Query.op (Issue.lookup sel ids))
+    {|{"data":{"nodes":[
+        {"__typename":"Issue","author":{"login":"a"},"labels":{"nodes":[{"name":"bug"}]}},
+        {"__typename":"Issue","author":null,"labels":null}]},
+       "errors":[{"message":"no author","path":["nodes",1,"author"]},
+                 {"message":"no labels","path":["nodes",1,"labels"]}]}|};
+  print_endline "==== Directives through obj/on/cases and Meta.t equality";
+  let nested_dir =
+    Query.node ~id:(Id.of_string "I_1")
+      (Node.on_issue (in_context ~country:"FR" Issue.title))
+  in
+  query "directive propagated through obj and on" nested_dir;
+  let parsed_fr =
+    Jsont_bytesrw.decode_string Jsont.json {|"FR"|} |> Result.get_ok
+  in
+  let raw_dir j q =
+    S.Field.directive "inContext"
+      [ S.Field.arg "country" "CountryCode" Jsont.json j ]
+      q
+  in
+  query "same directive with different Jsont.Meta.t merges"
+    (let+ a = in_context ~country:"FR" (Query.viewer User.login)
+     and+ b = raw_dir parsed_fr (Query.viewer User.name) in
+     (a, b));
+  print_endline "==== Hoisted Fetch.fetch_node decodes each chunk once";
+  let decodes = ref 0 in
+  let counted_title =
+    Selection.map
+      (fun t ->
+        incr decodes;
+        t)
+      Issue.title
+  in
+  let get_title = O.Fetch.fetch_node (Issue.lookup counted_title) in
+  let client =
+    Script.client ~quiet:true
+      [
+        {|{"data":{"nodes":[{"__typename":"Issue","title":"A"},{"__typename":"Issue","title":"B"},{"__typename":"Issue","title":"C"}]}}|};
+      ]
+  in
+  (match
+     Run_script.fetch client
+       (O.Fetch.map_p get_title
+          (List.map Id.of_string [ "I_1"; "I_2"; "I_3"; "I_1" ]))
+   with
+  | Ok l ->
+      Printf.printf "  titles: %s; decodes: %d\n"
+        (String.concat ", " (List.map (Option.value ~default:"-") l))
+        !decodes
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  print_endline "==== HTTP 401 does not split a batch";
+  let module Auth_fail = struct
+    module Io = Fake.Io
+
+    type client = { mutable calls : int }
+
+    let run c op =
+      c.calls <- c.calls + 1;
+      R.of_http op ~status:401 {|{"errors":[{"message":"Bad credentials"}]}|}
+  end in
+  let module Run_auth = O.Make (Auth_fail) in
+  let c = { Auth_fail.calls = 0 } in
+  (match
+     Run_auth.fetch c
+       O.Fetch.(
+         let* a = catch (fetch (Query.viewer User.login))
+         and* b = catch (fetch (Query.viewer User.name))
+         and* d =
+           catch
+             (fetch
+                (Query.repository ~owner:"ocaml" ~name:"dune" Repository.name))
+         in
+         return (a, b, d))
+   with
+  | Ok (Error (`Failed _), Error (`Failed _), Error (`Failed _)) ->
+      Printf.printf "  calls: %d (all `Failed)\n" c.calls
+  | Ok _ -> Printf.printf "  unexpected ok (calls %d)\n" c.calls
+  | Error e -> Format.printf "  error: %a (calls %d)@." O.pp_failure e c.calls);
+  print_endline "==== Cost edge cases";
+  let linear_with_page_info =
+    obj "user"
+      [
+        obj ~first:10 ~typ:"IssueConnection" "createdIssues"
+          [
+            nodes [ leaf "id"; leaf "title"; leaf "createdAt" ];
+            obj "pageInfo" [ leaf "hasNextPage"; leaf "endCursor" ];
+          ];
+      ]
+  in
+  Printf.printf "  Linear with pageInfo: %d\n"
+    (S.Cost.estimate (S.Cost.linear ()) linear_with_page_info);
+  let shopify_nodes =
+    Issue.lookup Issue.title (List.map Id.of_string [ "I_1"; "I_2"; "I_3" ])
+  in
+  Printf.printf "  Shopify nodes(3 IDs): %d\n"
+    (S.Cost.estimate (S.Cost.shopify ()) shopify_nodes);
+  let deep =
+    let rec nest d =
+      if d = 0 then leaf "x" else obj ~first:100_000 "c" [ nest (d - 1) ]
+    in
+    nest 6
+  in
+  Printf.printf "  GitHub deep overflow saturates positive: %b\n"
+    (S.Cost.estimate (S.Cost.github ()) deep > 0)

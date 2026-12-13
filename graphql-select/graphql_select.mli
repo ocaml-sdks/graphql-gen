@@ -828,7 +828,8 @@ module Cost : sig
   (** Shopify's requested cost of a query, 1,000 points at most by
       default: an object 1 point, a scalar 0, a connection 2 points and
       its nodes' cost times [max 1 (floor (2 ln first))], or 0 for a page
-      of 0, and of type conditions, the dearest. Shopify documents the
+      of 0, a lookup's [nodes(ids:)] 1 point plus its IDs times each node's
+      cost, and of type conditions, the dearest. Shopify documents the
       categories only; this formula is the one that its Admin API's
       public proxy gave in December 2026. Some objects cost Shopify
       nothing, such as a shop's address, so it estimates more, and the
@@ -838,11 +839,12 @@ module Cost : sig
   val linear : ?max:int -> unit -> t
   (** Linear's complexity, 10,000 points at most by default, as its
       documentation gives it: a property 0.1 point, an object 1, and a
-      connection its page size, 50 by default, times its nodes' cost,
-      rounded up. *)
+      connection its page size, 50 by default, times its nodes' cost
+      (excluding [pageInfo]), rounded up. *)
 
   val estimate : t -> ('a, 'k) Selection.t -> int
-  (** [estimate t q] is what [q] costs by [t], in points, rounded up. *)
+  (** [estimate t q] is what [q] costs by [t], in points, rounded up,
+      merging fields as in a query. *)
 
   val limit : t -> int
   (** [limit t] is the most that a request may cost by [t], in points. *)

@@ -1208,3 +1208,41 @@ query($ids: [ID!]!) {
   fetch: A, B, C; 0 answers left
   (a request)
   lookup: A, B, C; 0 answers left
+==== Selection.catch with sibling errors
+== sibling errors inside catch do not leak
+  ok: Error (null at repository.issue: no issue at repository.issue), viewer octocat
+== catch does not swallow error of uncaught merged sibling
+  error: errors: odd at repository.pullRequest.title
+==== Lookup.nodes with multiple errors on one node
+== two errors on node 1 stay isolated to node 1
+  ok: Some by a (1);
+Error (null at nodes.1.author: no author at nodes.1.author)
+==== Directives through obj/on/cases and Meta.t equality
+== directive propagated through obj and on
+query($id: ID!, $country: CountryCode) @inContext(country: $country) {
+  node(id: $id) {
+    __typename
+    ... on Issue {
+      title
+    }
+  }
+}
+  $id = "I_1"
+  $country = "FR"
+== same directive with different Jsont.Meta.t merges
+query($country: CountryCode) @inContext(country: $country) {
+  viewer {
+    login
+    name
+  }
+}
+  $country = "FR"
+==== Hoisted Fetch.fetch_node decodes each chunk once
+  (a request)
+  titles: A, B, C, A; decodes: 3
+==== HTTP 401 does not split a batch
+  calls: 1 (all `Failed)
+==== Cost edge cases
+  Linear with pageInfo: 14
+  Shopify nodes(3 IDs): 4
+  GitHub deep overflow saturates positive: true

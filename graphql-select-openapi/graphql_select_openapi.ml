@@ -71,11 +71,14 @@ let classify = R.Retry.graphql_rate_limits
 
 type failure = [ S.Error.t | `Failed of R.error ]
 
-(* A server error, such as GitHub's 502 after a 10 s timeout, is a failed
-   request even when its body has GraphQL errors. *)
+(* A server error, such as GitHub's 502 after a 10 s timeout, or an
+   authentication/authorization error (401/403), is a failed request even
+   when its body has GraphQL errors: only 2xx and 400 responses are GraphQL
+   rejections. *)
 let failure (e : R.error) : failure =
   match e with
-  | Unexpected { status; _ } when status < 500 -> (
+  | Unexpected { status; _ }
+    when (status >= 200 && status < 300) || status = 400 -> (
       match errors e with [] -> `Failed e | l -> `Rejected l)
   | _ -> `Failed e
 
@@ -125,15 +128,21 @@ let result = function
 (* Fetches, in rounds. A computation is done, failed, or blocked on the
    requests of a round, with what follows once their results are in. *)
 module Fetch = struct
+  type build =
+    string list -> ((unit -> unit) S.Query.t * (failure -> unit)) option
+
+  type slots = {
+    table : (int, exn * build) Hashtbl.t;
+    mutable order : int list;
+  }
+
   type request =
     | Query : 'a S.Query.t * (('a, failure) result -> unit) -> request
     | Node : {
         key : string;
-        nodes :
-          'k S.Id.t list ->
-          (('a option, S.Error.t) result list, S.query) S.Selection.t;
-        id : 'k S.Id.t;
-        give : ('a option, failure) result -> unit;
+        id : string;
+        register : slots -> unit;
+        estimate : string list -> S.Cost.t -> int;
       }
         -> request
 
@@ -210,11 +219,89 @@ module Fetch = struct
            (fun (k, v) -> k ^ "=" ^ Format.asprintf "%a" Jsont.pp_json v)
            r.variables)
 
-  let fetch_node nodes id =
-    let cell = ref None in
-    Blocked
-      ( [ Node { key = key nodes; nodes; id; give = (fun r -> cell := Some r) } ],
-        fun () -> await cell )
+  let next_lid = Atomic.make 0
+
+  (* Partially applying [fetch_node nodes] once shares both [key] and a
+     per-round decoding slot across all IDs, so each chunk is decoded once
+     rather than once per ID, without any shared mutable state across runs. *)
+  let fetch_node (type k a)
+      (nodes :
+        k S.Id.t list ->
+        ((a option, S.Error.t) result list, S.query) S.Selection.t) =
+    let lid = Atomic.fetch_and_add next_lid 1 in
+    let key = key nodes in
+    let estimate chunk cost =
+      S.Cost.estimate cost (nodes (List.map S.Id.of_string chunk))
+    in
+    let module Tag = struct
+      type entry = string * ((a option, failure) result -> unit)
+
+      exception Slot of entry list ref
+    end in
+    let make_slot () =
+      let entries = ref [] in
+      let build chunk =
+        let n = List.length chunk in
+        let index = Hashtbl.create n in
+        List.iteri (fun i k -> Hashtbl.replace index k i) chunk;
+        let matched =
+          List.filter (fun (k, _) -> Hashtbl.mem index k) (List.rev !entries)
+        in
+        match matched with
+        | [] -> None
+        | _ ->
+            let ids = List.map S.Id.of_string chunk in
+            let q =
+              S.Selection.map
+                (fun results () ->
+                  if List.length results <> n then
+                    let e =
+                      `Decode
+                        ( [],
+                          Printf.sprintf "nodes: %d values for %d IDs"
+                            (List.length results) n )
+                    in
+                    List.iter (fun (_, give) -> give (Error e)) matched
+                  else
+                    let arr = Array.of_list results in
+                    List.iter
+                      (fun (k, give) ->
+                        match Hashtbl.find_opt index k with
+                        | Some i ->
+                            give
+                              (Result.map_error
+                                 (fun e -> (e :> failure))
+                                 arr.(i))
+                        | None ->
+                            give
+                              (Error
+                                 (`Decode ([], "nodes: an ID without a value"))))
+                      matched)
+                (nodes ids)
+            in
+            let fail e = List.iter (fun (_, give) -> give (Error e)) matched in
+            Some (q, fail)
+      in
+      (Tag.Slot entries, build)
+    in
+    fun (id : k S.Id.t) ->
+      let cell = ref None in
+      let k = S.Id.to_string id in
+      let give r = cell := Some r in
+      let register (s : slots) =
+        match Hashtbl.find_opt s.table lid with
+        | Some (Tag.Slot r, _) -> r := (k, give) :: !r
+        | Some _ -> assert false
+        | None ->
+            let tag, build = make_slot () in
+            (match tag with
+            | Tag.Slot r -> r := [ (k, give) ]
+            | _ -> assert false);
+            Hashtbl.add s.table lid (tag, build);
+            s.order <- lid :: s.order
+      in
+      Blocked
+        ([ Node { key; id = k; register; estimate } ], fun () -> await cell)
 
   let drain (p : _ S.Page.t) =
     let rec go acc (p : _ S.Page.t) =
@@ -236,6 +323,20 @@ end
 
 module Make (Runner : R.RUNNER) = struct
   let ( let* ) = Runner.Io.bind
+
+  let rec iter_s f = function
+    | [] -> Runner.Io.return ()
+    | x :: xs ->
+        let* () = f x in
+        iter_s f xs
+
+  let split_at n l =
+    let rec go n acc = function
+      | x :: rest when n > 0 -> go (n - 1) (x :: acc) rest
+      | rest -> (List.rev acc, rest)
+    in
+    go n [] l
+
   let run client op = Runner.Io.map result (Runner.run client op)
 
   let query client ?base_url ?path ?compact ?operation_name q =
@@ -362,8 +463,7 @@ module Make (Runner : R.RUNNER) = struct
             group results;
           Runner.Io.return ()
       | Error e, _ :: _ :: _ when split_on e ->
-          let a = List.filteri (fun k _ -> k < List.length group / 2) group in
-          let b = List.filteri (fun k _ -> k >= List.length group / 2) group in
+          let a, b = split_at (List.length group / 2) group in
           let* () = send a in
           send b
       | Error e, [ { halves = Some halves; _ } ] when split_on e ->
@@ -385,7 +485,9 @@ module Make (Runner : R.RUNNER) = struct
       | [] -> Runner.Io.return ()
       | l ->
           let rec take n total acc = function
-            | (i, c) :: rest when n < batch && (n = 0 || total + c <= limit) ->
+            | (i, c) :: rest
+              when n < batch && (n = 0 || (total <= limit && c <= limit - total))
+              ->
                 take (n + 1) (total + c) (i :: acc) rest
             | rest -> (List.rev acc, rest)
           in
@@ -400,14 +502,13 @@ module Make (Runner : R.RUNNER) = struct
       List.map (fun item -> (S.Query.directives_key item.q, item)) items
     in
     let keys = List.sort_uniq compare (List.map fst keyed) in
-    List.fold_left
-      (fun acc k ->
-        let* () = acc in
+    iter_s
+      (fun k ->
         chunks
           (List.filter_map
              (fun (k', item) -> if k' = k then Some item else None)
              keyed))
-      (Runner.Io.return ()) keys
+      keys
 
   let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10)
       ?cost (pages : _ S.Page.t list) =
@@ -484,108 +585,74 @@ module Make (Runner : R.RUNNER) = struct
                 (r :: Option.value ~default:[] (Hashtbl.find_opt groups key))
           | Fetch.Query _ -> ())
         requests;
-      let rec take n = function
-        | x :: l when n > 0 -> x :: take (n - 1) l
-        | _ -> []
-      in
-      let rec drop n = function
-        | _ :: l when n > 0 -> drop (n - 1) l
-        | l -> l
-      in
       let rec chunks = function
         | [] -> []
-        | l -> take ids l :: chunks (drop ids l)
+        | l ->
+            let c, rest = split_at ids l in
+            c :: chunks rest
       in
       let lookups =
         List.concat_map
           (fun key ->
             let members = List.rev (Hashtbl.find groups key) in
-            let id_of = function
-              | Fetch.Node { id; _ } -> S.Id.to_string id
-              | Fetch.Query _ -> assert false
-            in
             let seen = Hashtbl.create 64 in
+            let slots : Fetch.slots =
+              { table = Hashtbl.create 4; order = [] }
+            in
+            let estimate =
+              match members with
+              | Fetch.Node { estimate; _ } :: _ -> estimate
+              | _ -> assert false
+            in
             let distinct =
               List.filter_map
-                (fun r ->
-                  let k = id_of r in
-                  if Hashtbl.mem seen k then None
-                  else (
-                    Hashtbl.add seen k ();
-                    Some k))
+                (function
+                  | Fetch.Node { id; register; _ } ->
+                      register slots;
+                      if Hashtbl.mem seen id then None
+                      else (
+                        Hashtbl.add seen id ();
+                        Some id)
+                  | Fetch.Query _ -> assert false)
                 members
+            in
+            let builds =
+              List.rev_map
+                (fun lid -> snd (Hashtbl.find slots.table lid))
+                slots.order
             in
             (* The query of the lookups of [chunk], which a rejected
                request splits into the queries of its halves. *)
             let rec item chunk =
-              let in_chunk =
-                List.filter (fun r -> List.mem (id_of r) chunk) members
-              in
-              (* Each lookup's value: its ID's, at its place in the chunk. *)
-              let one : Fetch.request -> (unit -> unit) S.Query.t = function
-                | Fetch.Node { nodes; id; give; _ } ->
-                    let ids = List.map S.Id.of_string chunk in
-                    let k = S.Id.to_string id in
-                    S.Selection.map
-                      (fun results () ->
-                        if List.length results <> List.length chunk then
-                          give
-                            (Error
-                               (`Decode
-                                  ( [],
-                                    Printf.sprintf "nodes: %d values for %d IDs"
-                                      (List.length results) (List.length chunk)
-                                  )))
-                        else
-                          match
-                            List.assoc_opt k (List.combine chunk results)
-                          with
-                          | Some r ->
-                              give
-                                (Result.map_error (fun e -> (e :> failure)) r)
-                          | None ->
-                              give
-                                (Error
-                                   (`Decode ([], "nodes: an ID without a value"))))
-                      (nodes ids)
-                | Fetch.Query _ -> assert false
-              in
+              let built = List.filter_map (fun build -> build chunk) builds in
               let n = List.length chunk in
               {
                 q =
                   S.Selection.map
                     (fun commits () -> List.iter (fun c -> c ()) commits)
-                    (S.Selection.list (List.map one in_chunk));
-                failed =
-                  (fun e ->
-                    List.iter
-                      (function
-                        | Fetch.Node { give; _ } -> give (Error e)
-                        | Fetch.Query _ -> ())
-                      in_chunk);
+                    (S.Selection.list (List.map fst built));
+                failed = (fun e -> List.iter (fun (_, fail) -> fail e) built);
                 halves =
                   (if n < 2 then None
                    else
                      Some
                        (fun () ->
-                         ( item (List.filteri (fun i _ -> i < n / 2) chunk),
-                           item (List.filteri (fun i _ -> i >= n / 2) chunk) )));
+                         let a, b = split_at (n / 2) chunk in
+                         (item a, item b)));
               }
             in
             (* A chunk whose lookups would cost more than the rule's limit,
                in halves, as long as a half costs less than the whole: by
                some rules, the IDs of a lookup cost nothing. *)
             let rec fit chunk =
-              let it = item chunk in
               match cost with
               | Some c when List.length chunk > 1 ->
-                  let e = S.Cost.estimate c it.q and n = List.length chunk in
-                  let first = List.filteri (fun i _ -> i < n / 2) chunk in
-                  if e > S.Cost.limit c && S.Cost.estimate c (item first).q < e
-                  then
-                    fit first @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
-                  else [ it ]
-              | _ -> [ it ]
+                  let e = estimate chunk c and n = List.length chunk in
+                  let first, second = split_at (n / 2) chunk in
+                  if e > S.Cost.limit c && estimate first c < e then
+                    fit first @ fit second
+                  else [ item chunk ]
+              | _ -> [ item chunk ]
             in
             List.concat_map fit (chunks distinct))
           (List.rev !order)
@@ -639,9 +706,9 @@ module Make (Runner : R.RUNNER) = struct
           List.iter (fun id -> set id (Error e)) chunk;
           Runner.Io.return ()
       | Error e when List.length chunk > 1 && split_on e ->
-          let half = List.length chunk / 2 in
-          let* () = send (List.filteri (fun k _ -> k < half) chunk) in
-          send (List.filteri (fun k _ -> k >= half) chunk)
+          let a, b = split_at (List.length chunk / 2) chunk in
+          let* () = send a in
+          send b
       | Error e ->
           List.iter (fun id -> set id (Error e)) chunk;
           Runner.Io.return ()
@@ -652,9 +719,9 @@ module Make (Runner : R.RUNNER) = struct
       match cost with
       | Some c when List.length chunk > 1 ->
           let e = S.Cost.estimate c (nodes chunk) and n = List.length chunk in
-          let first = List.filteri (fun i _ -> i < n / 2) chunk in
+          let first, second = split_at (n / 2) chunk in
           if e > S.Cost.limit c && S.Cost.estimate c (nodes first) < e then
-            fit first @ fit (List.filteri (fun i _ -> i >= n / 2) chunk)
+            fit first @ fit second
           else [ chunk ]
       | _ -> [ chunk ]
     in
@@ -663,15 +730,9 @@ module Make (Runner : R.RUNNER) = struct
           Runner.Io.return
             (List.map (fun id -> Hashtbl.find results (S.Id.to_string id)) ids)
       | l ->
-          let* () =
-            List.fold_left
-              (fun acc c ->
-                let* () = acc in
-                send c)
-              (Runner.Io.return ())
-              (fit (List.filteri (fun k _ -> k < batch) l))
-          in
-          chunks (List.filteri (fun k _ -> k >= batch) l)
+          let head, rest = split_at batch l in
+          let* () = iter_s send (fit head) in
+          chunks rest
     in
     chunks distinct
 end
