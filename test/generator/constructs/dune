@@ -13,4 +13,4 @@
  (deps schema.json)
  (mode promote)
  (action
-  (run %{exe:../../../gen/main.exe} --profile cloudflare schema.json .)))
+  (run %{exe:../../../gen/main.exe} --library constructs --profile cloudflare schema.json .)))

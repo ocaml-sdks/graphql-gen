@@ -44,4 +44,4 @@
  (deps schema.json)
  (mode promote)
  (action
-  (run %{exe:../../../gen/main.exe} --profile github schema.json .)))
+  (run %{exe:../../../gen/main.exe} --library github_graphql --profile github schema.json .)))

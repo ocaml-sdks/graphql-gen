@@ -9,10 +9,18 @@ type any
 (* Objects, interfaces and unions. *)
 
 type shape
+(** @canonical Constructs_subset.Shape.t *)
+
 type thing
+(** @canonical Constructs_subset.Thing.t *)
+
 type search_result
+(** @canonical Constructs_subset.Search_result.t *)
 
 (* Enums. *)
 
 type kind = [ `Small | `LARGE | `Unknown_2 | `Date_ASC | `OLD | `Unknown of string ]
+(** @canonical Constructs_subset.Kind.t *)
+
 type locale = [ `EN | `FR | `Unknown of string ]
+(** @canonical Constructs_subset.Locale.t *)

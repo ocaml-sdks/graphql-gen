@@ -12,4 +12,4 @@
  (deps keep ../constructs/schema.json)
  (mode promote)
  (action
-  (run %{exe:../../../gen/main.exe} --profile cloudflare --keep keep ../constructs/schema.json .)))
+  (run %{exe:../../../gen/main.exe} --library constructs_subset --profile cloudflare --keep keep ../constructs/schema.json .)))

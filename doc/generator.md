@@ -19,7 +19,7 @@ each type. Without it, these input objects look like any other.
 
 <!-- $MDX skip -->
 ```sh
-graphql-gen --profile github schema.json github/
+graphql-gen --library github_graphql --profile github schema.json github/
 ```
 
 This writes one `.ml` file per type into `github/`. A dune file then
@@ -46,7 +46,7 @@ with `--keep`, the generator writes only those:
 
 <!-- $MDX skip -->
 ```sh
-graphql-gen --profile cloudflare --keep cloudflare.keep schema.json cloudflare/
+graphql-gen --library cloudflare_graphql --profile cloudflare --keep cloudflare.keep schema.json cloudflare/
 ```
 
 Each line names a type, followed by the fields to keep. A `#` starts a

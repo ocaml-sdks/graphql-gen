@@ -1,10 +1,11 @@
-(* graphql-gen [--profile NAME] [--keep FILE] SCHEMA.json DIR: the modules
+(* graphql-gen --library NAME [--profile NAME] [--keep FILE] SCHEMA.json [DIR]: the modules
    of a schema's types, for graphql-select, written to DIR (or printed,
    with --print); with --keep, of the part of the schema that FILE lists
    (Subset). *)
 
 let () =
   let profile = ref "default"
+  and library = ref None
   and print = ref false
   and keep = ref None
   and args = ref [] in
@@ -14,6 +15,9 @@ let () =
         Arg.Set_string profile,
         "NAME  default, github, cloudflare or shopify (custom scalars, small \
          integers)" );
+      ( "--library",
+        Arg.String (fun n -> library := Some n),
+        "NAME  library name, capitalized for canonical type paths" );
       ( "--print",
         Arg.Set print,
         " print the files on stdout instead of writing them" );
@@ -24,7 +28,7 @@ let () =
          per line, then its fields)" );
     ]
     (fun a -> args := !args @ [ a ])
-    "graphql-gen [--profile NAME] [--keep FILE] SCHEMA.json DIR";
+    "graphql-gen --library NAME [--profile NAME] [--keep FILE] SCHEMA.json [DIR]";
   let profile =
     match Graphql_gen.Profile.find !profile with
     | Some p -> p
@@ -42,13 +46,20 @@ let () =
           prerr_endline ("graphql-gen: " ^ m);
           exit 2)
   in
+  let library =
+    match !library with
+    | Some n -> n
+    | None ->
+        prerr_endline "graphql-gen: --library is required";
+        exit 2
+  in
   match !args with
   | [ schema ] when !print ->
       List.iter
         (fun (f, s) -> Printf.printf "(* ---- %s ---- *)\n%s" f s)
-        (Graphql_gen.Emit.files profile (load schema))
+        (Graphql_gen.Emit.files profile ~library (load schema))
   | [ schema; dir ] ->
-      let files = Graphql_gen.Emit.files profile (load schema) in
+      let files = Graphql_gen.Emit.files profile ~library (load schema) in
       if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
       List.iter
         (fun (f, s) ->
@@ -58,5 +69,5 @@ let () =
       Printf.eprintf "graphql-gen: %d files in %s\n" (List.length files) dir
   | _ ->
       prerr_endline
-        "usage: graphql-gen [--profile NAME] [--keep FILE] SCHEMA.json DIR";
+        "usage: graphql-gen --library NAME [--profile NAME] [--keep FILE] SCHEMA.json [DIR]";
       exit 2

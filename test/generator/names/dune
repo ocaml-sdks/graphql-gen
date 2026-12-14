@@ -10,4 +10,4 @@
  (targets types.ml query.ml selection.ml id.ml order.ml filter.ml)
  (deps schema.json)
  (action
-  (run %{exe:../../../gen/main.exe} schema.json .)))
+  (run %{exe:../../../gen/main.exe} --library names schema.json .)))

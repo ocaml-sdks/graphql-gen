@@ -360,6 +360,11 @@ let module_doc b = function
   | Some d when Md.comment_safe d -> Printf.bprintf b "(** %s *)\n\n" d
   | Some d -> Printf.bprintf b "[@@@ocaml.text %S]\n\n" d
 
+let canonical_type ~library ctx (t : full_type) =
+  Printf.sprintf "(** @canonical %s.%s.t *)\n"
+    (String.capitalize_ascii library)
+    (module_name ctx t.name)
+
 let deprecated = function
   | None -> ""
   | Some r -> Printf.sprintf "\n[@@ocaml.deprecated %S]" r
@@ -1182,7 +1187,7 @@ let input_module ctx (t : full_type) =
           xs;
         Buffer.contents b
 
-let types_module ctx =
+let types_module ~library ctx =
   let b = Buffer.create 65536 in
   module_doc b
     (Some
@@ -1209,8 +1214,13 @@ let types_module ctx =
         l
     in
     if l <> [] then (
-      Printf.bprintf b "\n(* %s *)\n\n" title;
-      List.iter (fun t -> Buffer.add_string b (f t)) l)
+      Printf.bprintf b "\n(* %s *)\n" title;
+      List.iter
+        (fun t ->
+          Buffer.add_char b '\n';
+          Buffer.add_string b (f t);
+          Buffer.add_string b (canonical_type ~library ctx t))
+        l)
   in
   let conn (t : full_type) = Hashtbl.mem ctx.connections t.name in
   section "Objects, interfaces and unions."
@@ -1251,7 +1261,7 @@ let types_module ctx =
 let file m = String.uncapitalize_ascii m ^ ".ml"
 
 (* The files of the library, by name, in a stable order. *)
-let files profile (schema : schema) =
+let files profile ~library (schema : schema) =
   let ctx = make_ctx profile schema in
   let root n m what =
     match n with
@@ -1290,7 +1300,7 @@ let files profile (schema : schema) =
           Some (file m, body))
       schema.types
   in
-  [ ("types.ml", types_module ctx) ]
+  [ ("types.ml", types_module ~library ctx) ]
   @ root schema.query "Query" "queries"
   @ root schema.mutation "Mutation" "mutations"
   @ [
