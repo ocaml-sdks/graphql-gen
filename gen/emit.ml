@@ -1156,11 +1156,46 @@ let input_module ctx (t : full_type) =
             Printf.sprintf "Input.field %S %s %s" x.a.name x.codec x.label
           else Printf.sprintf "Input.opt %S %s %s" x.a.name x.codec (value x)
         in
+        (* The fields that may be null, with their clear_ functions. *)
+        let clears =
+          let used = ref [ "make" ] in
+          List.filter_map
+            (fun (x : arg) ->
+              match x.a.typ with
+              | Non_null _ -> None
+              | _ ->
+                  let name = uniq !used ("clear_" ^ x.label) in
+                  used := name :: !used;
+                  Some (x, name))
+            xs
+        in
+        let clear_doc =
+          match clears with
+          | [] -> None
+          | (_, name) :: _ ->
+              let required =
+                List.filter_map
+                  (fun (x : arg) ->
+                    if x.required then Some ("~" ^ x.label ^ " ") else None)
+                  xs
+              in
+              Some
+                (Printf.sprintf
+                   "A field whose argument is not given is left out of the \
+                    object. To send it as [null] instead, pass the object to \
+                    the field's [clear_] function: [make %s() |> %s]. The two \
+                    differ: a mutation that updates an object often keeps a \
+                    value whose field is left out, and erases one whose field \
+                    is [null]."
+                   (String.concat "" required)
+                   name)
+        in
         item b
           ~doc:
             (join
                [
                  "[make ()] is the input object with the fields given.";
+                 Option.value clear_doc ~default:"";
                  list_doc (List.map (fun x -> (x.label, x.a.description)) xs);
                ])
           ~deprecation:None
@@ -1168,23 +1203,20 @@ let input_module ctx (t : full_type) =
              "let make %s() : t =\n  Input.make\n    [\n      %s;\n    ]"
              (String.concat "" (List.map (fun x -> param x ^ " ") xs))
              (String.concat ";\n      " (List.map field xs)));
-        let used = ref [ "make" ] in
         List.iter
-          (fun (x : arg) ->
-            match x.a.typ with
-            | Non_null _ -> ()
-            | _ ->
-                let name = uniq !used ("clear_" ^ x.label) in
-                used := name :: !used;
-                item b
-                  ~doc:
-                    (Some
-                       (Printf.sprintf "[%s t] is [t] with [%s] set to [null]."
-                          name x.a.name))
-                  ~deprecation:None
-                  (Printf.sprintf "let %s (t : t) : t = Input.clear %S t" name
-                     x.a.name))
-          xs;
+          (fun ((x : arg), name) ->
+            item b
+              ~doc:
+                (Some
+                   (Printf.sprintf
+                      "[%s t] is [t] with the field [%s] set to [null], \
+                       whatever [make] gave it. This is not the same as \
+                       leaving [~%s] out of [make]: see {!make}."
+                      name x.a.name x.label))
+              ~deprecation:None
+              (Printf.sprintf "let %s (t : t) : t = Input.clear %S t" name
+                 x.a.name))
+          clears;
         Buffer.contents b
 
 let types_module ~library ctx =
