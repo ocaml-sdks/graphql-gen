@@ -86,8 +86,9 @@ module Make (Runner : R.RUNNER) = struct
         ~query:"mutation { viewer { login } }" "timeout_mutation"
     in
     let* r =
-      P.fold_connection client ~path:(path "connection") ~query:followers_query
-        followers_jsont
+      P.fold_connection
+        (P.Client.make ~path:(path "connection") client)
+        ~query:followers_query followers_jsont
         ~connection:(function
           | Some c -> c
           | None ->

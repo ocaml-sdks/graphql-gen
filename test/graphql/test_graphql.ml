@@ -242,7 +242,8 @@ let () =
      nodes { name } pageInfo { hasNextPage endCursor } } } }"
   in
   (match
-     F.fold_connection pages ~query:q viewer_jsont ~connection:Fun.id
+     F.fold_connection (F.Client.make pages) ~query:q viewer_jsont
+       ~connection:Fun.id
        (fun acc l -> acc @ List.map (fun r -> r.name) l)
        []
    with
@@ -251,7 +252,7 @@ let () =
   | Error (`Graphql l) ->
       Printf.printf "  %d GraphQL error(s)\n" (List.length l));
   match
-    F.fold_connection pages
+    F.fold_connection (F.Client.make pages)
       ~variables:[ ("after", Jsont.Json.string "zzz") ]
       ~query:q viewer_jsont ~connection:Fun.id
       (fun acc l -> acc @ l)

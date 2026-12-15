@@ -365,41 +365,95 @@ end
     as [Openapi_runner.RUNNER]: for example, [Github.Runner] when [Github]
     is [Openapi_lwt.Make (Github_v4)]. The same code then works with every
     runner, and [Runner.Io.t] is the runner's type of results: a promise
-    with Lwt, the value itself with Eio. *)
+    with Lwt, the value itself with Eio.
+
+    Its functions take a {!Make.Client.t}, which holds the runner's client
+    and the settings of the API's GraphQL endpoint:
+    {[
+      module Graphql = Graphql_select_openapi.Make (Github.Runner)
+
+      let graphql = Graphql.Client.make (Github.Client.from_env ())
+    ]} *)
 module Make (Runner : Openapi_runner.RUNNER) : sig
+  (** A GraphQL client: the runner's client, and the settings of an API's
+      GraphQL endpoint, kept for every call. *)
+  module Client : sig
+    type t
+
+    val make :
+      ?path:string ->
+      ?compact:bool ->
+      ?batch:int ->
+      ?ids:int ->
+      ?cost:Graphql_select.Cost.t ->
+      Runner.client ->
+      t
+    (** [make runner] is the GraphQL client that sends its requests with
+        the runner's client [runner], whose credentials, base URL, retries
+        and pacing apply. The settings:
+        - [path] is the path of the GraphQL endpoint, relative to the base
+          URL, [/graphql] by default: Shopify's Admin API has
+          [/admin/api/VERSION/graphql.json], GitLab's [/api/graphql].
+        - [compact] prints documents on one line, [false] by default.
+        - [batch] is the most queries in a request, for {!drain_all} and
+          {!fetch}, 10 by default.
+        - [ids] is the most IDs in a lookup's [nodes] field, for {!fetch}
+          and {!lookup}, 100 by default, which is the most that GitHub's
+          [nodes] takes.
+        - [cost] is a rule, such as [Graphql_select.Cost.shopify ()]: with
+          it, {!drain_all}, {!fetch} and {!lookup} put no more in a
+          request than its limit allows, by their estimates. There is
+          none by default.
+
+        The base URL is the runner client's: GitHub Enterprise Server has
+        its GraphQL API at [https://HOST/api/graphql], so give it a runner
+        client with the base URL [https://HOST/api].
+
+        Raises [Invalid_argument] if [batch] or [ids] is below 1. *)
+
+    val with_ :
+      ?path:string ->
+      ?compact:bool ->
+      ?batch:int ->
+      ?ids:int ->
+      ?cost:Graphql_select.Cost.t ->
+      t ->
+      t
+    (** [with_ c] is the client [c] with other settings, such as
+        [with_ ~batch:2 c] for requests that time out. The settings not
+        given are those of [c]. *)
+
+    val runner : t -> Runner.client
+    (** The runner's client. *)
+  end
+
   val run :
-    Runner.client ->
+    Client.t ->
     ('a, Graphql_select.Error.t) result Openapi_runtime.op ->
     ('a, failure) result Runner.Io.t
   (** [run client op] runs [op], made by {!Query.op} or {!Mutation.op},
-      with the client [client], and gives its value or its failure. *)
+      with the runner's client of [client], and gives its value or its
+      failure. The settings of [client] do not apply: [op] has its own. *)
 
   val query :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
     'a Graphql_select.Query.t ->
     ('a, failure) result Runner.Io.t
-  (** [query client q] is [run client (Query.op q)]: it sends the query
-      [q], and gives its value or its failure. The optional arguments are
-      those of {!Query.op}. *)
+  (** [query client q] sends the query [q] to the client's endpoint, and
+      gives its value or its failure. [operation_name] names the operation
+      in the document and in the request. *)
 
   val mutation :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
     'a Graphql_select.Mutation.t ->
     ('a, failure) result Runner.Io.t
-  (** [mutation client m] is [run client (Mutation.op m)]. *)
+  (** [mutation client m] sends the mutation [m], as {!query} sends a
+      query. *)
 
   val fold_connection :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
+    Client.t ->
     ?operation_name:string ->
     ?variables:(string * Jsont.json) list ->
     ?cursor:string ->
@@ -429,13 +483,11 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       A page with errors stops the fold with [`Graphql], even if it has
       data. A failed request stops it with [`Request], and so does a
       response with errors and no data, or with neither. The other
-      optional arguments are those of {!val-op}. *)
+      optional arguments are those of {!val-op}. The client's [path]
+      applies. *)
 
   val fold_pages :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
     ?after:string ->
     (string option ->
@@ -472,14 +524,10 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       and a [NOT_FOUND] error: the fold then fails with that error. Each
       query is sent whole again, with the new cursor: the other
       fields it selects are fetched again with each page. The first
-      failure stops the fold, and gives the failure, as {!run} does.
-      The other optional arguments are those of {!Query.op}. *)
+      failure stops the fold, and gives the failure, as {!run} does. *)
 
   val fold_next :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
     'a Graphql_select.Page.t ->
     ('acc -> 'a list -> 'acc Runner.Io.t) ->
@@ -489,14 +537,10 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       then over those of the next pages, which it gets one after the
       other with the queries of {!Graphql_select.Page.t}, starting from
       [acc]. The first failure stops the fold, and gives the failure, as
-      {!run} does: [f] has seen the pages before it. The optional arguments
-      are those of {!Query.op}. *)
+      {!run} does: [f] has seen the pages before it. *)
 
   val drain :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
     'a Graphql_select.Page.t ->
     ('a list, failure) result Runner.Io.t
@@ -513,20 +557,15 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       them together. *)
 
   val drain_all :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
-    ?batch:int ->
-    ?cost:Graphql_select.Cost.t ->
     'a Graphql_select.Page.t list ->
     ('a list, failure) result list Runner.Io.t
   (** [drain_all client pages] is what {!drain} gives for each page of
       [pages], in order, but it gets the next pages of all of them
       together, in rounds: a round asks for the next page of each
-      connection that has one, [batch] queries to a request, 10 by
-      default. Draining the labels of 50 issues then costs one request for
+      connection that has one, the client's [batch] queries to a request.
+      Draining the labels of 50 issues then costs one request for
       every 10 issues that have more labels than the first page holds, and
       as many rounds as the longest list of labels has pages after the
       first:
@@ -545,55 +584,42 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       or 504), is split in two halves, which are sent again, down to a
       single query, whose failure is then its own. Other failures, such as
       a rate limit that outlasts the runner's retries, fail each query of
-      the request. With a rule, [cost], a request holds no more queries
-      than the rule's limit allows, by their estimates, so that an API that
-      limits the cost of a request, such as Shopify, does not reject it.
-      The requests are sent one after another. Raises [Invalid_argument]
-      if [batch] is below 1. *)
+      the request. With the client's [cost] rule, a request holds no more
+      queries than the rule's limit allows, by their estimates, so that an
+      API that limits the cost of a request, such as Shopify, does not
+      reject it. The requests are sent one after another. *)
 
   val fetch :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
-    ?batch:int ->
-    ?ids:int ->
-    ?cost:Graphql_select.Cost.t ->
     'a Fetch.t ->
     ('a, failure) result Runner.Io.t
   (** [fetch client t] runs [t], a round at a time, and gives its value or
-      its failure. A round's queries and lookups go [batch] to a request,
-      10 by default, as with {!drain_all}: a request that fails as a whole
+      its failure. A round's queries and lookups go the client's [batch]
+      to a request, as with {!drain_all}: a request that fails as a whole
       is split in two and sent again, down to the halves of a single
       lookup's IDs, and those with other directives of the operation go
-      apart. A group of lookups asks for up to [ids] IDs in a field, 100
-      by default. The requests are sent one after another.
-      With a rule, [cost], a request holds no more queries than the
-      rule's limit allows, by their estimates, and a lookup's IDs are
-      halved until its field fits, as long as fewer IDs cost less, so that
-      a request is not rejected for its cost before a query in it runs; a
-      query whose own estimate is over the limit is sent alone. Raises
-      [Invalid_argument] if [batch] or [ids] is below 1. *)
+      apart. A group of lookups asks for up to the client's [ids] IDs in a
+      field. The requests are sent one after another. With the client's
+      [cost] rule, a request holds no more queries than the rule's limit
+      allows, by their estimates, and a lookup's IDs are halved until its
+      field fits, as long as fewer IDs cost less, so that a request is not
+      rejected for its cost before a query in it runs; a query whose own
+      estimate is over the limit is sent alone. *)
 
   val lookup :
-    Runner.client ->
-    ?base_url:string ->
-    ?path:string ->
-    ?compact:bool ->
+    Client.t ->
     ?operation_name:string ->
-    ?ids:int ->
-    ?cost:Graphql_select.Cost.t ->
     ('k Graphql_select.Id.t list ->
     ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
     'k Graphql_select.Id.t list ->
     ('a option, failure) result list Runner.Io.t
   (** [lookup client nodes l] is the result of each ID of [l], in order,
       from the queries [nodes chunk], where [nodes] is the [lookup] of a
-      type module, such as [Issue.lookup sel], and [chunk] up to [ids] IDs
-      of [l], 100 by default, which is the most that GitHub's [nodes]
-      takes. Each chunk is a request of its own, and each ID is asked for
-      once, however often it comes in [l]. For example, the titles of some issues:
+      type module, such as [Issue.lookup sel], and [chunk] up to the
+      client's [ids] IDs of [l]. Each chunk is a request of its own, and
+      each ID is asked for once, however often it comes in [l]. For
+      example, the titles of some issues:
       {[
         let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
       ]}
@@ -601,8 +627,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       error, and [Error] when it gives an error, as for an ID that names no
       object, or an object of another type. A request that fails as a
       whole is split in two halves and sent again, as with {!drain_all},
-      and otherwise fails each of its IDs. With a rule, [cost], a chunk
-      that would cost more than its limit is halved before it is sent, as
-      long as fewer IDs cost less. The requests are sent one after
-      another. Raises [Invalid_argument] if [ids] is below 1. *)
+      and otherwise fails each of its IDs. With the client's [cost] rule, a
+      chunk that would cost more than its limit is halved before it is
+      sent, as long as fewer IDs cost less. The requests are sent one
+      after another. *)
 end

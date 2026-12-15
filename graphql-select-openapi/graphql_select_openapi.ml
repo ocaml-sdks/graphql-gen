@@ -354,15 +354,54 @@ module Make (Runner : R.RUNNER) = struct
     in
     go n [] l
 
-  let run client op = Runner.Io.map result (Runner.run client op)
+  module Client = struct
+    type t = {
+      runner : Runner.client;
+      path : string option;
+      compact : bool;
+      batch : int;
+      ids : int;
+      cost : S.Cost.t option;
+    }
 
-  let query client ?base_url ?path ?compact ?operation_name q =
-    run client (Query.op ?base_url ?path ?compact ?operation_name q)
+    let check ~batch ~ids =
+      if batch < 1 then
+        invalid_arg "Graphql_select_openapi.Make.Client: batch < 1";
+      if ids < 1 then invalid_arg "Graphql_select_openapi.Make.Client: ids < 1"
 
-  let mutation client ?base_url ?path ?compact ?operation_name m =
-    run client (Mutation.op ?base_url ?path ?compact ?operation_name m)
+    let make ?path ?(compact = false) ?(batch = 10) ?(ids = 100) ?cost runner =
+      check ~batch ~ids;
+      { runner; path; compact; batch; ids; cost }
 
-  let fold_connection client ?base_url ?path ?operation_name ?(variables = [])
+    let with_ ?path ?compact ?batch ?ids ?cost c =
+      let pick o d = match o with Some v -> v | None -> d in
+      let c =
+        {
+          c with
+          path = (match path with Some _ -> path | None -> c.path);
+          compact = pick compact c.compact;
+          batch = pick batch c.batch;
+          ids = pick ids c.ids;
+          cost = (match cost with Some _ -> cost | None -> c.cost);
+        }
+      in
+      check ~batch:c.batch ~ids:c.ids;
+      c
+
+    let runner c = c.runner
+  end
+
+  let run (c : Client.t) op = Runner.Io.map result (Runner.run c.runner op)
+
+  let query_op (c : Client.t) ?operation_name q =
+    Query.op ?path:c.path ~compact:c.compact ?operation_name q
+
+  let query c ?operation_name q = run c (query_op c ?operation_name q)
+
+  let mutation (c : Client.t) ?operation_name m =
+    run c (Mutation.op ?path:c.path ~compact:c.compact ?operation_name m)
+
+  let fold_connection (c : Client.t) ?operation_name ?(variables = [])
       ?(cursor = "after") ~query data ~connection f acc =
     let rec page after acc =
       let variables =
@@ -373,8 +412,8 @@ module Make (Runner : R.RUNNER) = struct
         | None -> []
       in
       let* r =
-        Runner.run client
-          (op ?base_url ?path ?operation_name ~variables ~query data)
+        Runner.run c.runner
+          (op ?path:c.path ?operation_name ~variables ~query data)
       in
       match r with
       | Error e -> Runner.Io.return (Error (`Request e))
@@ -399,13 +438,9 @@ module Make (Runner : R.RUNNER) = struct
          variables)
       acc
 
-  let fold_pages client ?base_url ?path ?compact ?operation_name ?after
-      page_query f acc =
+  let fold_pages c ?operation_name ?after page_query f acc =
     let rec page after acc =
-      let* r =
-        run client
-          (Query.op ?base_url ?path ?compact ?operation_name (page_query after))
-      in
+      let* r = run c (query_op c ?operation_name (page_query after)) in
       match r with
       | Error e -> Runner.Io.return (Error e)
       | Ok (items, (info : S.Connection.page_info)) -> (
@@ -418,23 +453,22 @@ module Make (Runner : R.RUNNER) = struct
     in
     page after acc
 
-  let fold_next client ?base_url ?path ?compact ?operation_name (p : _ S.Page.t)
-      f acc =
+  let fold_next c ?operation_name (p : _ S.Page.t) f acc =
     let rec go (p : _ S.Page.t) acc =
       let* acc = f acc p.items in
       match p.next with
       | None -> Runner.Io.return (Ok acc)
       | Some q -> (
-          let* r = query client ?base_url ?path ?compact ?operation_name q in
+          let* r = query c ?operation_name q in
           match r with
           | Error e -> Runner.Io.return (Error e)
           | Ok p -> go p acc)
     in
     go p acc
 
-  let drain client ?base_url ?path ?compact ?operation_name p =
+  let drain c ?operation_name p =
     let* r =
-      fold_next client ?base_url ?path ?compact ?operation_name p
+      fold_next c ?operation_name p
         (fun acc l -> Runner.Io.return (List.rev_append l acc))
         []
     in
@@ -464,12 +498,12 @@ module Make (Runner : R.RUNNER) = struct
      operation apart, [batch] to a request, and a request that fails as a
      whole, when one of its queries may be the cause, split in two and sent
      again, down to the halves of a single query that has them. *)
-  let send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch
-      (items : item list) =
+  let send_batches (c : Client.t) ?operation_name ~batch (items : item list) =
+    let cost = c.cost in
     let rec send group =
       let* r =
-        run client
-          (Query.batch_op ?base_url ?path ?compact ?operation_name
+        run c
+          (Query.batch_op ?path:c.path ~compact:c.compact ?operation_name
              (List.map (fun i -> i.q) group))
       in
       match (r, group) with
@@ -532,10 +566,9 @@ module Make (Runner : R.RUNNER) = struct
      distinct IDs, [ids] to a [nodes] field, and its lookups, given the
      same IDs, merge into that field, each decoding it with its own
      selection. *)
-  let fetch client ?base_url ?path ?compact ?operation_name ?(batch = 10)
-      ?(ids = 100) ?cost t =
-    if batch < 1 then invalid_arg "Graphql_select_openapi.fetch: batch < 1";
-    if ids < 1 then invalid_arg "Graphql_select_openapi.fetch: ids < 1";
+  (* [batch] queries to a request: [lookup] sends a chunk to a request. *)
+  let fetch_with ~batch (c : Client.t) ?operation_name t =
+    let ids = c.ids and cost = c.cost in
     let round requests =
       let queries =
         List.filter_map
@@ -632,8 +665,7 @@ module Make (Runner : R.RUNNER) = struct
             List.concat_map fit (chunks distinct))
           (List.rev !order)
       in
-      send_batches client ?base_url ?path ?compact ?operation_name ?cost ~batch
-        (queries @ lookups)
+      send_batches c ?operation_name ~batch (queries @ lookups)
     in
     let rec go = function
       | Fetch.Done v -> Runner.Io.return (Ok v)
@@ -646,10 +678,11 @@ module Make (Runner : R.RUNNER) = struct
 
   (* The next pages of all, a round at a time: each in a catch, so that
      its failure is its own. *)
-  let drain_all client ?base_url ?path ?compact ?operation_name ?batch ?cost
-      pages =
+  let fetch (c : Client.t) = fetch_with ~batch:c.batch c
+
+  let drain_all c ?operation_name pages =
     let* r =
-      fetch client ?base_url ?path ?compact ?operation_name ?batch ?cost
+      fetch c ?operation_name
         (Fetch.map_p (fun p -> Fetch.catch (Fetch.drain p)) pages)
     in
     match r with
@@ -657,11 +690,10 @@ module Make (Runner : R.RUNNER) = struct
     | Error _ -> assert false (* Each fetch is caught. *)
 
   (* A lookup alone: its chunks one to a request. *)
-  let lookup client ?base_url ?path ?compact ?operation_name ?ids ?cost nodes
-      id_list =
+  let lookup c ?operation_name nodes id_list =
     let get = Fetch.fetch_node nodes in
     let* r =
-      fetch client ?base_url ?path ?compact ?operation_name ~batch:1 ?ids ?cost
+      fetch_with ~batch:1 c ?operation_name
         (Fetch.map_p (fun id -> Fetch.catch (get id)) id_list)
     in
     match r with

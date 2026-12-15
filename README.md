@@ -111,11 +111,16 @@ let two_repositories =
 
 module Graphql = Graphql_select_openapi.Make (Github.Runner)
 
+let client () = Graphql.Client.make (Github.Client.from_env ())
+
 let fetch client = Graphql.query client two_repositories
 ```
 
-This sends one document, which asks for both repositories, and decodes
-the response into a pair. `Github_graphql` is the library in
+`Graphql.Client.make` makes a GraphQL client from the runner's client.
+It also holds the settings of the API's GraphQL endpoint, for every
+call: its path, which is `/graphql` by default, and how many queries go
+in a request. `fetch` sends one document, which asks for both
+repositories, and decodes the response into a pair. `Github_graphql` is the library in
 `test/graphql-selection/github`, which graphql-gen generated from part
 of GitHub's schema. [The modules of an API's types](doc/type-modules.md)
 shows what such modules contain.
@@ -253,17 +258,19 @@ alone.
 
 APIs limit how much a single request may ask for: GitHub to 500,000
 nodes, Shopify to 1,000 points. `Graphql_select.Cost` estimates the
-cost of a query by an API's rule. When you give such a rule to `fetch`,
-`drain_all` or `lookup`, they put no more queries in a request than the
-rule's limit allows, and send fewer IDs at once to a lookup of costly
-objects. The example below uses GitHub's rule with a lower limit, since
-large queries can time out before they reach GitHub's own:
+cost of a query by an API's rule. When a client has such a rule,
+`fetch`, `drain_all` and `lookup` put no more queries in a request than
+the rule's limit allows, and send fewer IDs at once to a lookup of
+costly objects. The example below uses GitHub's rule with a lower limit,
+since large queries can time out before they reach GitHub's own:
 
 ```ocaml
 let issues_and_titles' client ids =
-  Graphql.fetch client ~cost:(Graphql_select.Cost.github ~max:50_000 ())
-    Graphql_select_openapi.Fetch.(map_p (fun id -> fetch_node titles id) ids)
+  let client = Graphql.Client.with_ ~cost:(Graphql_select.Cost.github ~max:50_000 ()) client in
+  Graphql.fetch client Graphql_select_openapi.Fetch.(map_p (fun id -> fetch_node titles id) ids)
 ```
+
+`Graphql.Client.make` takes the rule too, for every call of the client.
 
 ## Building on graphql-gen
 

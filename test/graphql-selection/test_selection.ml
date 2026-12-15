@@ -444,7 +444,8 @@ let () =
   in
   match
     Run.mutation
-      {|{"data":{"addStar_1":{"clientMutationId":null},"addStar_2":{"clientMutationId":"m"}}}|}
+      (Run.Client.make
+         {|{"data":{"addStar_1":{"clientMutationId":null},"addStar_2":{"clientMutationId":"m"}}}|})
       (let+ a = star "R_1" and+ b = star "R_1" in
        (a, b))
   with
@@ -511,19 +512,23 @@ let () =
     | Some _ -> {|{"errors":[{"message":"bad cursor"}]}|}
   in
   let titles acc (l : issue list) = acc @ List.map (fun i -> i.title) l in
-  (match Run_pages.fold_pages answer open_issues titles [] with
+  (match
+     Run_pages.fold_pages (Run_pages.Client.make answer) open_issues titles []
+   with
   | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   print_endline "== from a cursor";
   (match
-     Run_pages.fold_pages answer ~after:"Y3Vyc29yOjI=" open_issues titles []
+     Run_pages.fold_pages
+       (Run_pages.Client.make answer)
+       ~after:"Y3Vyc29yOjI=" open_issues titles []
    with
   | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   print_endline "== no such repository";
   (match
      Run_pages.fold_pages
-       (fun _ -> {|{"data":{"repository":null}}|})
+       (Run_pages.Client.make (fun _ -> {|{"data":{"repository":null}}|}))
        open_issues titles []
    with
   | Ok l -> Printf.printf "  %d titles\n" (List.length l)
@@ -533,7 +538,9 @@ let () =
     | Some _ -> {|{"errors":[{"message":"Something went wrong"}]}|}
     | None -> answer None
   in
-  match Run_pages.fold_pages failing open_issues titles [] with
+  match
+    Run_pages.fold_pages (Run_pages.Client.make failing) open_issues titles []
+  with
   | Ok _ -> print_endline "  ok?"
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
 
@@ -551,7 +558,7 @@ module _ = struct
     |> Connection.or_empty
 
   let titles client =
-    Run.fold_pages client open_issues
+    Run.fold_pages (Run.Client.make client) open_issues
       (fun acc l -> Runner.Io.return (acc @ l))
       []
 end
@@ -650,17 +657,17 @@ let () =
           (labels_json [ "f" ] ~next:(true, "L1"));
       ]
   in
-  match Run_script.query client issues with
+  match Run_script.query (Run_script.Client.make client) issues with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (id, issues)) -> (
       Printf.printf "  repository %s\n" (Id.to_string id);
-      match Run_script.drain client issues with
+      match Run_script.drain (Run_script.Client.make client) issues with
       | Error e -> Format.printf "  error: %a@." O.pp_failure e
       | Ok l ->
           List.iter
             (fun (n, labels) ->
-              match Run_script.drain client labels with
+              match Run_script.drain (Run_script.Client.make client) labels with
               | Ok names ->
                   Printf.printf "  #%d: %s\n" n (String.concat ", " names)
               | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
@@ -673,7 +680,7 @@ let () =
   let vanished title answer =
     Printf.printf "==== %s\n" title;
     let client = Script.client ~quiet:true [ first_issues; answer ] in
-    match Run_script.query client issues with
+    match Run_script.query (Run_script.Client.make client) issues with
     | Error e -> Format.printf "  error: %a@." O.pp_failure e
     | Ok None -> print_endline "  no repository"
     | Ok (Some (_, issues)) -> (
@@ -681,7 +688,9 @@ let () =
           Printf.printf "  a page of %d issues\n" (List.length l);
           acc + List.length l
         in
-        match Run_script.fold_next client issues count 0 with
+        match
+          Run_script.fold_next (Run_script.Client.make client) issues count 0
+        with
         | Ok n -> Printf.printf "  ok? %d issues\n" n
         | Error e -> Format.printf "  error: %a@." O.pp_failure e)
   in
@@ -704,10 +713,10 @@ let () =
         {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"opam"}],"pageInfo":{"hasNextPage":false,"endCursor":"S3"}}}}|};
       ]
   in
-  match Run_script.query client names with
+  match Run_script.query (Run_script.Client.make client) names with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok page -> (
-      match Run_script.drain client page with
+      match Run_script.drain (Run_script.Client.make client) page with
       | Ok l ->
           Printf.printf "  %s\n"
             (String.concat ", "
@@ -729,14 +738,14 @@ module _ = struct
           (title, labels)))
 
   let label_names client (labels : string Graphql_select.Page.t) =
-    Run.drain client labels
+    Run.drain (Run.Client.make client) labels
 
   module Runner = Script
 
   let all_labels client (issues : (int * string Graphql_select.Page.t) list) =
     Runner.Io.map
       (List.combine (List.map fst issues))
-      (Run.drain_all client (List.map snd issues))
+      (Run.drain_all (Run.Client.make client) (List.map snd issues))
 
   let some_titles =
     Issue.lookup Issue.title
@@ -748,14 +757,15 @@ module _ = struct
   let is_bug (_, labels) = List.mem "bug" labels
 
   let comments_of_bugs client q =
-    Run.fetch client
+    Run.fetch (Run.Client.make client)
       Fetch.(
         let* issues = fetch q in
         map_p
           (fun (id, _) -> fetch_node comments id)
           (List.filter is_bug issues))
 
-  let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
+  let titles client ids =
+    Run.lookup (Run.Client.make client) (Issue.lookup Issue.title) ids
 end
 
 (* Batches (Graphql_select.Query.prepare_batch): queries that do not
@@ -834,13 +844,15 @@ let label_page id names ~next =
 let drain_all ?quiet ?batch title answers =
   Printf.printf "==== %s\n" title;
   let client = Script.client ?quiet answers in
-  match Run_script.query client issues with
+  match Run_script.query (Run_script.Client.make client) issues with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (_, issues)) ->
       let numbers = List.map fst issues.items in
       let results =
-        Run_script.drain_all ?batch client (List.map snd issues.items)
+        Run_script.drain_all
+          (Run_script.Client.make ?batch client)
+          (List.map snd issues.items)
       in
       List.iter2
         (fun n -> function
@@ -896,7 +908,9 @@ let lookup ?quiet ?chunk title ids answers =
       | Error e ->
           Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
     ids
-    (Run_script.lookup ?ids:chunk client (Issue.lookup Issue.title) ids);
+    (Run_script.lookup
+       (Run_script.Client.make ?ids:chunk client)
+       (Issue.lookup Issue.title) ids);
   Printf.printf "  %d answers left\n" (List.length client.answers)
 
 let () =
@@ -977,10 +991,10 @@ let () =
         {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"opam"}],"pageInfo":{"hasNextPage":false,"endCursor":"S3"}}}}|};
       ]
   in
-  match Run_script.query client names with
+  match Run_script.query (Run_script.Client.make client) names with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok page -> (
-      match Run_script.drain client page with
+      match Run_script.drain (Run_script.Client.make client) page with
       | Ok l ->
           Printf.printf "  %s\n"
             (String.concat ", " (List.map (Option.value ~default:"-") l))
@@ -1002,14 +1016,22 @@ let () =
           (labels_json [ "f" ] ~next:(false, "L5"));
       ]
   in
-  match Run_script.query client (in_context ~country:"FR" issues) with
+  match
+    Run_script.query
+      (Run_script.Client.make client)
+      (in_context ~country:"FR" issues)
+  with
   | Error e -> Format.printf "  error: %a@." O.pp_failure e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (_, issues)) -> (
-      match Run_script.drain client issues with
+      match Run_script.drain (Run_script.Client.make client) issues with
       | Error e -> Format.printf "  error: %a@." O.pp_failure e
       | Ok l ->
-          let labels = Run_script.drain_all client (List.map snd l) in
+          let labels =
+            Run_script.drain_all
+              (Run_script.Client.make client)
+              (List.map snd l)
+          in
           List.iter2
             (fun (n, _) -> function
               | Ok names ->
@@ -1045,7 +1067,7 @@ let () =
       ]
   in
   let first q =
-    match Run_script.query client q with
+    match Run_script.query (Run_script.Client.make client) q with
     | Ok p -> p
     | Error _ -> failwith "first page"
   in
@@ -1061,7 +1083,11 @@ let () =
       page "de 2" ~next:false;
       page "fr 2" ~next:false;
     ];
-  let results = Run_script.drain_all { client with quiet = false } pages in
+  let results =
+    Run_script.drain_all
+      (Run_script.Client.make { client with quiet = false })
+      pages
+  in
   List.iter
     (function
       | Ok names ->
@@ -1099,7 +1125,8 @@ let () =
 let titles = Issue.lookup Issue.title
 
 let fetch_rounds client =
-  Run_script.fetch client
+  Run_script.fetch
+    (Run_script.Client.make client)
     O.Fetch.(
       let* issues =
         fetch
@@ -1156,7 +1183,8 @@ let () =
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  without catch: %s\n"
     (match
-       Run_script.fetch client
+       Run_script.fetch
+         (Run_script.Client.make client)
          O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
      with
     | Ok l -> String.concat ", " (List.map (Option.value ~default:"none") l)
@@ -1164,7 +1192,8 @@ let () =
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  with catch: %s\n"
     (show
-       (Run_script.fetch client
+       (Run_script.fetch
+          (Run_script.Client.make client)
           O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) ids)))
 
 (* A rejected request is split: each fetch then has its own answer. *)
@@ -1179,7 +1208,8 @@ let () =
       ]
   in
   let r =
-    Run_script.fetch client
+    Run_script.fetch
+      (Run_script.Client.make client)
       O.Fetch.(
         let* login = catch (fetch (Query.viewer User.login))
         and* name =
@@ -1211,7 +1241,8 @@ let () =
       ]
   in
   match
-    Run_script.fetch client
+    Run_script.fetch
+      (Run_script.Client.make client)
       O.Fetch.(
         let* a = fetch (Query.viewer User.login)
         and* b = fetch (in_context ~country:"FR" (Query.viewer User.name)) in
@@ -1231,7 +1262,8 @@ let () =
   in
   let id = Id.of_string "I_1" in
   match
-    Run_script.fetch client
+    Run_script.fetch
+      (Run_script.Client.make client)
       O.Fetch.(
         both (fetch_node titles id) (fetch_node (Issue.lookup Issue.number) id))
   with
@@ -1263,7 +1295,11 @@ let () =
       | Some id -> fetch_node titles id
       | None -> return None)
   in
-  (match Run_script.fetch client (O.Fetch.map_p step [ "dune"; "opam" ]) with
+  (match
+     Run_script.fetch
+       (Run_script.Client.make client)
+       (O.Fetch.map_p step [ "dune"; "opam" ])
+   with
   | Ok l ->
       Printf.printf "  %s\n"
         (String.concat ", " (List.map (Option.value ~default:"-") l))
@@ -1294,7 +1330,8 @@ let () =
       ]
   in
   match
-    Run_script.fetch client
+    Run_script.fetch
+      (Run_script.Client.make client)
       O.Fetch.(
         let* r = fetch issues in
         match r with
@@ -1321,7 +1358,8 @@ let fetch_lookups ?ids title id_list answers =
   let client = Script.client ~quiet:true answers in
   let id_list = List.map Id.of_string id_list in
   (match
-     Run_script.fetch ?ids client
+     Run_script.fetch
+       (Run_script.Client.make ?ids client)
        O.Fetch.(map_p (fun id -> catch (fetch_node titles id)) id_list)
    with
   | Ok l ->
@@ -1492,7 +1530,8 @@ let () =
     (S.Cost.estimate rule (Query.viewer User.login))
     (S.Cost.estimate rule big) (S.Cost.limit rule);
   match
-    Run_script.fetch ~cost:rule client
+    Run_script.fetch
+      (Run_script.Client.make ~cost:rule client)
       O.Fetch.(
         let* ((a, b), (c, d)), e =
           both
@@ -1539,7 +1578,8 @@ let () =
   in
   let client = Script.client (answers ()) in
   (match
-     Run_script.fetch ~cost:rule client
+     Run_script.fetch
+       (Run_script.Client.make ~cost:rule client)
        O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
    with
   | Ok l ->
@@ -1551,7 +1591,9 @@ let () =
     (String.concat ", "
        (List.map
           (function Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
-          (Run_script.lookup ~cost:rule client titles ids)))
+          (Run_script.lookup
+             (Run_script.Client.make ~cost:rule client)
+             titles ids)))
 
 (* A rule by which a lookup's IDs cost nothing, under which its chunk is
    over the limit: halving would not lower the estimate, so the chunk
@@ -1565,7 +1607,8 @@ let () =
   in
   let client = Script.client ~quiet:true [ answer ] in
   (match
-     Run_script.fetch ~cost:rule client
+     Run_script.fetch
+       (Run_script.Client.make ~cost:rule client)
        O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
    with
   | Ok l ->
@@ -1574,7 +1617,9 @@ let () =
         (List.length client.answers)
   | Error e -> Format.printf "  error: %a@." O.pp_failure e);
   let client = Script.client ~quiet:true [ answer ] in
-  let l = Run_script.lookup ~cost:rule client titles ids in
+  let l =
+    Run_script.lookup (Run_script.Client.make ~cost:rule client) titles ids
+  in
   Printf.printf "  lookup: %s; %d answers left\n"
     (String.concat ", "
        (List.map
@@ -1689,7 +1734,8 @@ let () =
       ]
   in
   (match
-     Run_script.fetch client
+     Run_script.fetch
+       (Run_script.Client.make client)
        (O.Fetch.map_p get_title
           (List.map Id.of_string [ "I_1"; "I_2"; "I_3"; "I_1" ]))
    with
@@ -1711,7 +1757,7 @@ let () =
   let module Run_auth = O.Make (Auth_fail) in
   let c = { Auth_fail.calls = 0 } in
   (match
-     Run_auth.fetch c
+     Run_auth.fetch (Run_auth.Client.make c)
        O.Fetch.(
          let* a = catch (fetch (Query.viewer User.login))
          and* b = catch (fetch (Query.viewer User.name))
@@ -1803,8 +1849,9 @@ let () =
   let client =
     Script.client ~quiet:true (answer "first" 1 @ answer "second" 2)
   in
-  show "first run" (Run_script.fetch ~batch:1 client v);
-  show "second run" (Run_script.fetch ~batch:1 client v);
+  show "first run" (Run_script.fetch (Run_script.Client.make ~batch:1 client) v);
+  show "second run"
+    (Run_script.fetch (Run_script.Client.make ~batch:1 client) v);
   (* The first run's answers, then the second's, which comes in the
      middle of the first. *)
   let script =
@@ -1816,8 +1863,11 @@ let () =
   let c = { Reentrant.script; requests = 0; during_second = None } in
   let inner = ref None in
   c.during_second <-
-    Some (fun () -> inner := Some (Run_reentrant.fetch ~batch:1 c v));
-  let outer = Run_reentrant.fetch ~batch:1 c v in
+    Some
+      (fun () ->
+        inner :=
+          Some (Run_reentrant.fetch (Run_reentrant.Client.make ~batch:1 c) v));
+  let outer = Run_reentrant.fetch (Run_reentrant.Client.make ~batch:1 c) v in
   show "outer run" outer;
   Option.iter (show "inner run, during the outer one") !inner;
   (* [both f f]: two fetches of one value, each with its own result, in
@@ -1826,6 +1876,8 @@ let () =
     Script.client
       [ {|{"data":{"viewer_1":{"login":"a"},"viewer_2":{"login":"b"}}}|} ]
   in
-  match Run_script.fetch client (O.Fetch.both login login) with
+  match
+    Run_script.fetch (Run_script.Client.make client) (O.Fetch.both login login)
+  with
   | Ok (a, b) -> Printf.printf "  both login login: %s, %s\n" a b
   | Error e -> Format.printf "  both login login: error: %a@." O.pp_failure e
