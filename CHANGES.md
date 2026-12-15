@@ -50,29 +50,35 @@ First release. These packages were part of
   not use. The GitHub types of the tests are now generated from a part
   of GitHub's schema.
 - `graphql-select-openapi`: GraphQL requests as operations of
-  `openapi-runtime`, for every runner of openapi-gen. `classify` lets an
-  API's retry rules recognise rate limits reported in a 200 response, as
-  GitHub, Linear and Shopify do. Connections are followed page by page,
-  in documents written by hand (`fold_connection`) and in typed queries
-  (`fold_pages`, and `fold_next` and `drain` for a `Page.t`).
+  `openapi-runtime`, for every runner of openapi-gen. A runner's `Make`
+  sends a typed query with `query client q`, and a mutation with
+  `mutation client m`, with a GraphQL client (`Make.Client`) that holds
+  the runner's client and the endpoint's settings: its path, the number
+  of queries and IDs a request holds, and a cost rule. Queries are paced
+  as reads, and mutations as mutations. With the pacing of the GitHub
+  SDK, queries go up to four at once, and mutations one at a time and a
+  second apart. `classify` lets an API's retry rules recognise rate
+  limits reported in a 200 response, as GitHub, Linear and Shopify do.
+  Failures are a `Failure.t`, and documents written by hand go through
+  `Document`.
+  Connections are followed page by page, in documents written by hand
+  (`Make.Document.fold_connection`) and in typed queries (`fold_pages`,
+  and `fold_next` and `drain` for a `Page.t`). Each fold has an `_until`
+  variant that can stop before the last page, and the drains take
+  `~max_pages`, beyond which they fail with `` `Page_limit ``.
   `drain_all` drains many pages at once, with the next pages of a round
   in one request (`Graphql_select.Query.prepare_batch`), each query's
   failure its own, and a request that the server rejects split in two.
-  `lookup` gets objects by their IDs, each once, in chunks of up to 100,
-  with a result for each ID. `Fetch` and `Make.fetch` run queries that
-  depend on each other's results in rounds, as Haxl does: `let*` waits
-  for a round, `and*` and `map_p` put fetches in the same one, and each
-  round's queries and lookups by ID (`fetch_node`) go out together, the
-  lookups of a selection in one `nodes` field, by the same rules as
-  `drain_all`. `Fetch.drain` follows pages in rounds. It is a monad
-  rather than OCaml 5's effects, so that it works on OCaml 4.14 and
-  under js_of_ocaml and wasm_of_ocaml with effects turned off.
-  `Graphql_select.Cost` estimates what a query costs by an API's rule,
-  with rules for GitHub's node limit, Shopify's points and Linear's
-  complexity; given one, `drain_all`, `fetch` and `lookup` keep each
-  request under its limit. A runner's
-  `Make` sends a typed query with `query client q`, and a mutation with
-  `mutation client m`.
-  Queries are paced as reads, and mutations as mutations. With the pacing
-  of the GitHub SDK, queries go up to four at once, and
-  mutations one at a time and a second apart.
+  `lookup` gets objects by their IDs, each once, with a result for each
+  ID. `Fetch` and `Make.fetch` run queries that depend on each other's
+  results in rounds, as Haxl does: `let*` waits for a round, `and*` and
+  `map_p` put fetches in the same one, and each round's queries and
+  lookups by ID (`fetch_node`) go out together, the lookups of a
+  selection in one `nodes` field. `drain_all` and `lookup` are made of
+  `Fetch`, and `Fetch.drain` follows pages in rounds. A computation can
+  be run as often as wanted. It is a monad rather than OCaml 5's
+  effects, so that it works on OCaml 4.14 and under js_of_ocaml and
+  wasm_of_ocaml with effects turned off. `Graphql_select.Cost` estimates
+  what a query costs by an API's rule, with rules for GitHub's node
+  limit, Shopify's points and Linear's complexity; given one, the
+  client keeps each request under its limit.
