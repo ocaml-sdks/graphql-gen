@@ -61,28 +61,29 @@ First release. These packages were part of
   limits reported in a 200 response, as GitHub, Linear and Shopify do.
   Failures are a `Failure.t`, and documents written by hand go through
   `Document`.
-  Connections are followed page by page, in documents written by hand
-  (`Make.Document.fold_connection`) and in typed queries (`fold_pages`,
-  and `fold_next` and `drain` for a `Page.t`). Each fold has an `_until`
-  variant that can stop before the last page, and the drains take
-  `~max_pages`, beyond which they fail with `` `Page_limit ``.
-  `drain_all` drains many pages at once, with the next pages of a round
-  in one request (`Graphql_select.Query.prepare_batch`), each query's
-  failure its own, and a request that the server rejects split in two.
-  `lookup` gets objects by their IDs, each once, with a result for each
-  ID. `Fetch` and `Make.fetch` run queries that depend on each other's
-  results in rounds, as Haxl does: `let*` waits for a round, `and*` and
-  `map_p` put fetches in the same one, and each round's queries and
-  lookups by ID (`fetch_node`) go out together, the lookups of a
-  selection in one `nodes` field. `drain_all` and `lookup` are made of
-  `Fetch`, and `Fetch.drain` follows pages in rounds. A computation can
-  be run as often as wanted. It is a monad rather than OCaml 5's
-  effects, so that it works on OCaml 4.14 and under js_of_ocaml and
-  wasm_of_ocaml with effects turned off. `Graphql_select.Cost` estimates
-  what a query costs by an API's rule, with rules for GitHub's node
-  limit, Shopify's points and Linear's complexity; given one, the
-  client keeps each request under its limit.
-  `Budget` reads what is left of an API's rate limit from a response's
-  headers (GitHub, Linear) or its extensions (Shopify), and the client's
-  `on_budget` gets the latter for each response, throttled ones
-  included.
+  - Paging: connections are followed page by page, in documents written
+    by hand (`Make.Document.fold_connection`) and in typed queries
+    (`fold_pages`, and `fold_next` and `drain` for a `Page.t`). Each
+    fold has an `_until` variant that can stop before the last page.
+    `drain`, `drain_all` and `Fetch.drain` take `~max_pages`, and fail
+    with `` `Page_limit `` rather than get more pages. `drain_all`
+    drains many pages at once, with the next pages of a round in one
+    request (`Graphql_select.Query.prepare_batch`), each query's failure
+    its own, and a request that the server rejects split in two.
+  - Queries that depend on each other: `Fetch` and `Make.fetch` run them
+    in rounds. `let*` waits for a round's results, `and*` and `map_p`
+    put fetches in the same round, and each round's queries and lookups
+    by ID (`fetch_node`) go out together, the lookups of a selection in
+    one `nodes` field. `Fetch.drain` follows pages in rounds, and
+    `lookup` gets objects by their IDs, each once, with a result for
+    each ID. A `Fetch.t` can be run as often as wanted. `Fetch` does not
+    use OCaml 5's effects, so that it works on OCaml 4.14, and under
+    js_of_ocaml and wasm_of_ocaml without support for effects.
+  - Costs and rate limits: `Graphql_select.Cost` estimates what a query
+    costs by an API's rule, with rules for GitHub's node limit,
+    Shopify's points and Linear's complexity; given one, the client
+    keeps each request under its limit. `Budget` reads what is left of
+    an API's rate limit from a response's headers, as GitHub and Linear
+    send it, or from its body, as Shopify does. The client's
+    `on_budget` gets Shopify's for each response, throttled ones
+    included.

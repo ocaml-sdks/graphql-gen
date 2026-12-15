@@ -69,12 +69,13 @@ module Document : sig
         [https://HOST/api/graphql], so use a client with the base URL
         [https://HOST/api].
       - [idempotent] says whether the runners may send the request again
-        after a failure that it may have survived, such as a timeout. By
-        default, the request is idempotent unless it is a mutation.
-      - [mutation] says whether the request changes something, for pacing:
-        the runners of an API that paces requests space mutations, but let a
-        query through as any read. {!Query.op} gives an example of such a
-        pacing. By default, the
+        after a failure that leaves unknown whether the server ran it,
+        such as a timeout. By default, they may, unless it is a
+        mutation.
+      - [mutation] says whether the request changes something. An API's
+        pacing, which limits how many requests go out and how fast, can
+        treat mutations apart: GitHub's sends them one at a time, and a
+        query as any other read ({!Query.op}). By default, the
         request is a mutation if the document has one, as
         {!Graphql_select.Request.is_mutation} tells. It is sent with
         [POST] either way.
@@ -180,7 +181,7 @@ module Budget : sig
     remaining : float;  (** The points, or requests, left. *)
     limit : float option;  (** The most there can be. *)
     reset : float option;
-        (** When the budget is whole again, in seconds since the epoch, if
+        (** When the budget is full again, in seconds since the epoch, if
             the API says. *)
     restore_rate : float option;
         (** The points restored each second, for an API whose budget
@@ -193,7 +194,7 @@ module Budget : sig
 
   val of_headers : (string * string) list -> t option
   (** [of_headers headers] is the budget that a response's headers
-      report, in any case: Linear's points ([X-RateLimit-Complexity-*]),
+      report, whatever the case of their names: Linear's points ([X-RateLimit-Complexity-*]),
       or else Linear's requests ([X-RateLimit-Requests-*]), or else
       GitHub's points ([x-ratelimit-remaining], [x-ratelimit-limit] and
       [x-ratelimit-reset]). A runner's [Client.with_ ~on_response] gives
@@ -229,9 +230,9 @@ module Failure : sig
       GraphQL errors and no data is [`Rejected], or [`Failed] when the
       request fails otherwise. That is the case when no response comes,
       when the request hits a rate limit, and when the status is an error
-      and the body has no GraphQL errors. [`Page_limit n] is a connection
-      with more than [n] pages, which [~max_pages:n] refused to drain
-      ({!Make.drain}). *)
+      and the body has no GraphQL errors. [`Page_limit n] says that a
+      connection has more than [n] pages, so that a drain with
+      [~max_pages:n] stopped ({!Make.drain}). *)
 
   val of_error : Openapi_runner.error -> t
   (** [of_error e] is the failure for the runner's error [e]: [`Rejected]
@@ -704,9 +705,10 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
   (** [drain_all client pages] is what {!drain} gives for each page of
       [pages], in order, but it gets the next pages of all of them
       together, in rounds: a round asks for the next page of each
-      connection that has one, the client's [batch] queries to a request.
-      Draining the labels of 50 issues then costs one request for
-      every 10 issues that have more labels than the first page holds, and
+      connection that has one, with up to the client's [batch] queries in
+      a request. With the default [batch] of 10, draining the labels of 50
+      issues costs one request for every 10 issues that have more labels
+      than the first page holds, and
       as many rounds as the longest list of labels has pages after the
       first:
       {[
@@ -736,17 +738,19 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     'a Fetch.t ->
     ('a, failure) result Runner.Io.t
   (** [fetch client t] runs [t], a round at a time, and gives its value or
-      its failure. A round's queries and lookups go the client's [batch]
-      to a request, as with {!drain_all}: a request that fails as a whole
-      is split in two and sent again, down to the halves of a single
-      lookup's IDs, and those with other directives of the operation go
-      apart. A group of lookups asks for up to the client's [ids] IDs in a
-      field. The requests are sent one after another. With the client's
-      [cost] rule, a request holds no more queries than the rule's limit
-      allows, by their estimates, and a lookup's IDs are halved until its
-      field fits, as long as fewer IDs cost less, so that a request is not
-      rejected for its cost before a query in it runs; a query whose own
-      estimate is over the limit is sent alone. *)
+      its failure. A round's queries and lookups go out together, with up
+      to the client's [batch] queries in a request, as with {!drain_all}.
+      Queries with different directives of the operation, such as
+      Shopify's [in_context], go in different requests. A request that
+      fails as a whole is split in two and sent again, down to the halves
+      of a single lookup's IDs. A lookup asks for up to the client's [ids]
+      IDs in one field. The requests are sent one after another.
+
+      With the client's [cost] rule, a request holds no more queries than
+      the rule's limit allows, by their estimates, so that the API does not
+      reject it for its cost before any query in it runs. A lookup that
+      would cost too much is cut in halves, as long as fewer IDs cost
+      less. A query whose own estimate is over the limit is sent alone. *)
 
   val lookup :
     Client.t ->

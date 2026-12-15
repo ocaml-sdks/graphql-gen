@@ -134,7 +134,7 @@ module Response : sig
       [errors], and its [extensions], as the server sent them. A reply with
       data and errors is a {b partial result}: the parts of the query that
       failed are [null] in [data], and [errors] says why. Servers put in
-      [extensions] what the specification does not cover, such as
+      [extensions] what the GraphQL specification does not cover, such as
       Shopify's cost of the query and the points left
       ([Graphql_select_openapi.Budget]). *)
 
