@@ -1293,3 +1293,14 @@ query {
   (a request)
   drain_all ~max_pages:2: error: more pages than the limit, 2
     1 answers left
+==== the budget left
+  GitHub: remaining 4990, limit 5000, reset 1765000000, restore rate -, cost -
+  Linear: remaining 2999880, limit 3000000, reset 1765000000.5, restore rate -, cost 120
+  Linear, requests only: remaining 2400, limit 2500, reset 1765000000, restore rate -, cost -
+  no budget: none
+  request: after=-
+  on_budget: remaining 1548, limit 2000, reset -, restore rate 100, cost 450
+  viewer: a
+  request: after=-
+  on_budget: remaining 2, limit 2000, reset -, restore rate 100, cost 502
+  throttled: rejected: Throttled (THROTTLED)

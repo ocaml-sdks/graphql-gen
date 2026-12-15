@@ -20,7 +20,12 @@ module Response = struct
     type_ : string option;
   }
 
-  type 'a reply = { data : 'a option; errors : error list }
+  type 'a reply = {
+    data : 'a option;
+    errors : error list;
+    extensions : Jsont.json option;
+  }
+
   type t = Jsont.json reply
 
   let location_jsont =
@@ -69,7 +74,7 @@ module Response = struct
     |> Jsont.Object.mem "locations" (list location_jsont) ~dec_absent:[]
          ~enc:(fun e -> e.locations)
     |> Jsont.Object.opt_mem "extensions" (Jsont.option Jsont.json)
-         ~enc:(fun e -> Some e.extensions)
+         ~enc:(fun (e : error) -> Some e.extensions)
     |> Jsont.Object.skip_unknown |> Jsont.Object.finish
 
   let errors_jsont =
@@ -78,19 +83,21 @@ module Response = struct
     |> Jsont.Object.skip_unknown |> Jsont.Object.finish
 
   let reply_jsont data =
-    Jsont.Object.map ~kind:"GraphQL response" (fun data errors ->
-        { data = Option.join data; errors })
+    Jsont.Object.map ~kind:"GraphQL response" (fun data errors extensions ->
+        { data = Option.join data; errors; extensions = Option.join extensions })
     |> Jsont.Object.opt_mem "data" (Jsont.option data) ~enc:(fun r ->
         Some r.data)
     |> Jsont.Object.mem "errors" (list error_jsont) ~dec_absent:[]
          ~enc:(fun r -> r.errors)
+    |> Jsont.Object.opt_mem "extensions" (Jsont.option Jsont.json)
+         ~enc:(fun r -> Some r.extensions)
     |> Jsont.Object.skip_unknown |> Jsont.Object.finish
 
   let path_to_string path =
     String.concat "."
       (List.map (function Field f -> f | Index i -> string_of_int i) path)
 
-  let code e =
+  let code (e : error) =
     let ext =
       match e.extensions with
       | Some (Object (mems, _)) -> (

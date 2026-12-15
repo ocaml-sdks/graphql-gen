@@ -12,14 +12,19 @@ let summary errors =
   String.concat "; " (List.map (Format.asprintf "%a" Response.pp_error) errors)
 
 (* A reply; without data, its errors are a failure (the runners' error, so
-   that the API's rules classify it: a rate limit, say). *)
-let reply_jsont data =
+   that the API's rules classify it: a rate limit, say). [on_extensions]
+   sees the reply's extensions in either case: Shopify's cost comes with
+   its throttled queries too. *)
+let reply_jsont ?on_extensions data =
   Jsont.map ~kind:"GraphQL response"
     ~dec:(fun (r : _ Response.reply) ->
+      (match (on_extensions, r.extensions) with
+      | Some f, Some e -> f e
+      | _ -> ());
       match r with
-      | { data = None; errors = _ :: _ as errors } ->
+      | { data = None; errors = _ :: _ as errors; _ } ->
           Jsont.Error.msg Jsont.Meta.none ("GraphQL errors: " ^ summary errors)
-      | { data = None; errors = [] } ->
+      | { data = None; errors = []; _ } ->
           Jsont.Error.msg Jsont.Meta.none
             "GraphQL response without data or errors"
       | r -> r)
@@ -36,8 +41,8 @@ module Document = struct
           ("Graphql_select_openapi.Document.var: "
           ^ Openapi_runtime.json_error e)
 
-  let op ?base_url ?(path = "/graphql") ?operation_name ?(variables = [])
-      ?idempotent ?mutation ~query data =
+  let op_with ?on_extensions ?base_url ?(path = "/graphql") ?operation_name
+      ?(variables = []) ?idempotent ?mutation ~query data =
     (* A mutation is not sent again after a failure that may have been
        performed; a query is (a 502 or 504: GitHub's timeouts). Pacing
        spaces mutations only: a query, though a POST, is a read. *)
@@ -51,12 +56,17 @@ module Document = struct
       ~body:
         (R.Json_body
            (Jsont.json, S.Request.to_json { query; variables; operation_name }))
-      ~response:(R.Json (reply_jsont data))
+      ~response:(R.Json (reply_jsont ?on_extensions data))
       ()
+
+  let op ?base_url ?path ?operation_name ?variables ?idempotent ?mutation ~query
+      data =
+    op_with ?base_url ?path ?operation_name ?variables ?idempotent ?mutation
+      ~query data
 
   let data (r : _ Response.reply) =
     match r with
-    | { data = Some d; errors = [] } -> Ok d
+    | { data = Some d; errors = []; _ } -> Ok d
     | { errors; _ } -> Error errors
 
   let errors_of_body body =
@@ -75,6 +85,82 @@ let rate_limit_codes = R.Retry.graphql_rate_limit_codes
 let classify = R.Retry.graphql_rate_limits
 
 (* Selections. *)
+
+module Budget = struct
+  type t = {
+    remaining : float;
+    limit : float option;
+    reset : float option;
+    restore_rate : float option;
+    cost : float option;
+  }
+
+  let number v =
+    let v = String.trim v in
+    if
+      v <> ""
+      && v.[0] <> '.'
+      && String.for_all (fun c -> (c >= '0' && c <= '9') || c = '.') v
+    then float_of_string_opt v
+    else None
+
+  let of_headers headers =
+    let get name =
+      List.find_map
+        (fun (k, v) ->
+          if String.lowercase_ascii k = name then number v else None)
+        headers
+    in
+    let ms = Option.map (fun r -> r /. 1000.) in
+    let budget ?cost ~reset prefix =
+      Option.map
+        (fun remaining ->
+          {
+            remaining;
+            limit = get (prefix ^ "limit");
+            reset = reset (get (prefix ^ "reset"));
+            restore_rate = None;
+            cost;
+          })
+        (get (prefix ^ "remaining"))
+    in
+    (* Linear's points, then its requests, with resets in milliseconds
+       since the epoch; then GitHub's, in seconds. *)
+    match
+      budget ?cost:(get "x-complexity") ~reset:ms "x-ratelimit-complexity-"
+    with
+    | Some b -> Some b
+    | None -> (
+        match budget ~reset:ms "x-ratelimit-requests-" with
+        | Some b -> Some b
+        | None -> budget ~reset:Fun.id "x-ratelimit-")
+
+  let of_extensions json =
+    let mem k = function
+      | Jsont.Object (mems, _) -> Option.map snd (Jsont.Json.find_mem k mems)
+      | _ -> None
+    in
+    let num k j =
+      match Option.bind j (mem k) with
+      | Some (Jsont.Number (n, _)) -> Some n
+      | _ -> None
+    in
+    let cost = mem "cost" json in
+    let throttle = Option.bind cost (mem "throttleStatus") in
+    Option.map
+      (fun remaining ->
+        {
+          remaining;
+          limit = num "maximumAvailable" throttle;
+          reset = None;
+          restore_rate = num "restoreRate" throttle;
+          cost =
+            (match num "actualQueryCost" cost with
+            | Some c -> Some c
+            | None -> num "requestedQueryCost" cost);
+        })
+      (num "currentlyAvailable" throttle)
+end
 
 module Failure = struct
   type t = [ S.Error.t | `Failed of R.error | `Page_limit of int ]
@@ -103,12 +189,13 @@ end
 
 type failure = Failure.t
 
-let selection_op ~prepare ~mutation ?base_url ?path ?compact ?operation_name sel
-    =
+let selection_op ?on_extensions ~prepare ~mutation ?base_url ?path ?compact
+    ?operation_name sel =
   let (r : S.Request.t), decode = prepare ?compact ?operation_name sel in
   let o =
-    Document.op ?base_url ?path ?operation_name ~variables:r.variables
-      ~idempotent:(not mutation) ~mutation ~query:r.query Jsont.json
+    Document.op_with ?on_extensions ?base_url ?path ?operation_name
+      ~variables:r.variables ~idempotent:(not mutation) ~mutation ~query:r.query
+      Jsont.json
   in
   match o.response with
   | R.Json c ->
@@ -376,6 +463,7 @@ module Make (Runner : R.RUNNER) = struct
       batch : int;
       ids : int;
       cost : S.Cost.t option;
+      on_budget : (Budget.t -> unit) option;
     }
 
     let check ~batch ~ids =
@@ -383,11 +471,12 @@ module Make (Runner : R.RUNNER) = struct
         invalid_arg "Graphql_select_openapi.Make.Client: batch < 1";
       if ids < 1 then invalid_arg "Graphql_select_openapi.Make.Client: ids < 1"
 
-    let make ?path ?(compact = false) ?(batch = 10) ?(ids = 100) ?cost runner =
+    let make ?path ?(compact = false) ?(batch = 10) ?(ids = 100) ?cost
+        ?on_budget runner =
       check ~batch ~ids;
-      { runner; path; compact; batch; ids; cost }
+      { runner; path; compact; batch; ids; cost; on_budget }
 
-    let with_ ?path ?compact ?batch ?ids ?cost c =
+    let with_ ?path ?compact ?batch ?ids ?cost ?on_budget c =
       let pick o d = match o with Some v -> v | None -> d in
       let c =
         {
@@ -397,6 +486,8 @@ module Make (Runner : R.RUNNER) = struct
           batch = pick batch c.batch;
           ids = pick ids c.ids;
           cost = (match cost with Some _ -> cost | None -> c.cost);
+          on_budget =
+            (match on_budget with Some _ -> on_budget | None -> c.on_budget);
         }
       in
       check ~batch:c.batch ~ids:c.ids;
@@ -407,13 +498,21 @@ module Make (Runner : R.RUNNER) = struct
 
   let run (c : Client.t) op = Runner.Io.map result (Runner.run c.runner op)
 
+  (* The client's [on_budget], on the budget that a reply's extensions
+     report. *)
+  let on_extensions (c : Client.t) =
+    Option.map (fun f e -> Option.iter f (Budget.of_extensions e)) c.on_budget
+
   let query_op (c : Client.t) ?operation_name q =
-    Query.op ?path:c.path ~compact:c.compact ?operation_name q
+    selection_op ?on_extensions:(on_extensions c) ~prepare:S.Query.prepare
+      ~mutation:false ?path:c.path ~compact:c.compact ?operation_name q
 
   let query c ?operation_name q = run c (query_op c ?operation_name q)
 
   let mutation (c : Client.t) ?operation_name m =
-    run c (Mutation.op ?path:c.path ~compact:c.compact ?operation_name m)
+    run c
+      (selection_op ?on_extensions:(on_extensions c) ~prepare:S.Mutation.prepare
+         ~mutation:true ?path:c.path ~compact:c.compact ?operation_name m)
 
   let fold_pages_until c ?operation_name ?after page_query f acc =
     let rec page after acc =
@@ -446,14 +545,15 @@ module Make (Runner : R.RUNNER) = struct
         in
         let* r =
           Runner.run c.runner
-            (Document.op ?path:c.path ?operation_name ~variables ~query data)
+            (Document.op_with ?on_extensions:(on_extensions c) ?path:c.path
+               ?operation_name ~variables ~query data)
         in
         match r with
         | Error e -> Runner.Io.return (Error (Failure.of_error e))
         | Ok { Response.errors = _ :: _ as errors; _ } ->
             Runner.Io.return (Error (`Field ([], errors)))
-        | Ok { data = None; errors = [] } -> Runner.Io.return (Ok acc)
-        | Ok { data = Some d; errors = [] } -> (
+        | Ok { data = None; errors = []; _ } -> Runner.Io.return (Ok acc)
+        | Ok { data = Some d; errors = []; _ } -> (
             let items, (info : S.Connection.page_info) = connection d in
             let* step = f acc items in
             match (step, info) with
@@ -540,7 +640,9 @@ module Make (Runner : R.RUNNER) = struct
     let rec send group =
       let* r =
         run c
-          (Query.batch_op ?path:c.path ~compact:c.compact ?operation_name
+          (selection_op ?on_extensions:(on_extensions c)
+             ~prepare:S.Query.prepare_batch ~mutation:false ?path:c.path
+             ~compact:c.compact ?operation_name
              (List.map (fun i -> i.q) group))
       in
       match (r, group) with

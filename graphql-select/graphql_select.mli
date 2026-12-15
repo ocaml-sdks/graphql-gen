@@ -125,10 +125,18 @@ module Response : sig
   (** Prints an error: its message, then its code and its path, when it
       has them. *)
 
-  type 'a reply = { data : 'a option; errors : error list }
-  (** A response: its [data], [None] when it is absent or [null], and its
-      [errors]. A reply with both is a {b partial result}: the parts of the
-      query that failed are [null] in [data], and [errors] says why. *)
+  type 'a reply = {
+    data : 'a option;
+    errors : error list;
+    extensions : Jsont.json option;
+  }
+  (** A response: its [data], [None] when it is absent or [null], its
+      [errors], and its [extensions], as the server sent them. A reply with
+      data and errors is a {b partial result}: the parts of the query that
+      failed are [null] in [data], and [errors] says why. Servers put in
+      [extensions] what the specification does not cover, such as
+      Shopify's cost of the query and the points left
+      ([Graphql_select_openapi.Budget]). *)
 
   type t = Jsont.json reply
   (** A response whose data is left as JSON, as {!Query.decode} takes it. *)

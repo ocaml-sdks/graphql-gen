@@ -60,7 +60,7 @@ let () =
 let show name body =
   let op = G.Document.op ~query data_jsont in
   match R.of_http op ~status:200 body with
-  | Ok { data; errors } ->
+  | Ok { data; errors; _ } ->
       Printf.printf "  %s: data %s, %d error(s)%s\n" name
         (match data with
         | Some (Some r) -> Printf.sprintf "%s (%d)" r.name r.stars

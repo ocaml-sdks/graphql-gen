@@ -65,10 +65,10 @@ module Make (Runner : R.RUNNER) = struct
       in
       line name
         (match r with
-        | Ok { data = Some (Some u); errors } ->
+        | Ok { data = Some (Some u); errors; _ } ->
             Printf.sprintf "ok, login %s, %d error(s)" u.login
               (List.length errors)
-        | Ok { data; errors } ->
+        | Ok { data; errors; _ } ->
             Printf.sprintf "ok, %s, %s"
               (if data = Some None then "viewer null" else "no data")
               (String.concat "; "

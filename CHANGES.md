@@ -82,3 +82,7 @@ First release. These packages were part of
   what a query costs by an API's rule, with rules for GitHub's node
   limit, Shopify's points and Linear's complexity; given one, the
   client keeps each request under its limit.
+  `Budget` reads what is left of an API's rate limit from a response's
+  headers (GitHub, Linear) or its extensions (Shopify), and the client's
+  `on_budget` gets the latter for each response, throttled ones
+  included.

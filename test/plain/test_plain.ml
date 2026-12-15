@@ -29,7 +29,10 @@ let () =
     Jsont_bytesrw.decode_string Jsont.json {|{"where": {"x": "a"}}|}
     |> Result.get_ok
   in
-  (match Query.decode where { Response.data = Some data; errors = [] } with
+  (match
+     Query.decode where
+       { Response.data = Some data; errors = []; extensions = None }
+   with
   | Ok _ -> print_endline "decoded?"
   | Error e -> show "a scalar" (Format.asprintf "%a" Error.pp e));
   let invalid name f =

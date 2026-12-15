@@ -167,6 +167,54 @@ val classify :
     {{:https://github.com/ocaml-sdks/github}GitHub SDK}'s retry rules use
     it already. *)
 
+(** {1 The budget left}
+
+    APIs say, with each response, how much of their rate limit is left:
+    GitHub and Linear in its headers, Shopify in its body. The runner's
+    retry rules wait when it is spent. A program that wants to know
+    before then, to slow down or to report it, reads it with {!Budget}. *)
+
+(** What is left of an API's rate limit, as a response reports it. *)
+module Budget : sig
+  type t = {
+    remaining : float;  (** The points, or requests, left. *)
+    limit : float option;  (** The most there can be. *)
+    reset : float option;
+        (** When the budget is whole again, in seconds since the epoch, if
+            the API says. *)
+    restore_rate : float option;
+        (** The points restored each second, for an API whose budget
+            fills again little by little, as Shopify's does. *)
+    cost : float option;
+        (** What the request cost, if the API says: Linear's
+            [X-Complexity], or Shopify's actual cost, or the requested
+            cost of a query that was throttled. *)
+  }
+
+  val of_headers : (string * string) list -> t option
+  (** [of_headers headers] is the budget that a response's headers
+      report, in any case: Linear's points ([X-RateLimit-Complexity-*]),
+      or else Linear's requests ([X-RateLimit-Requests-*]), or else
+      GitHub's points ([x-ratelimit-remaining], [x-ratelimit-limit] and
+      [x-ratelimit-reset]). A runner's [Client.with_ ~on_response] gives
+      the headers of each response:
+      {[
+        let watch client =
+          Github.Client.with_
+            ~on_response:(fun _status headers ->
+              match Graphql_select_openapi.Budget.of_headers headers with
+              | Some b when b.remaining < 100. -> prerr_endline "few points left"
+              | _ -> ())
+            client
+      ]} *)
+
+  val of_extensions : Jsont.json -> t option
+  (** [of_extensions e] is the budget that a response's [extensions]
+      report: Shopify's [cost], with the points left in its
+      [throttleStatus]. {!Make.Client.make}'s [on_budget] gets it for
+      each response. *)
+end
+
 (** {1 Typed queries}
 
     {!Graphql_select}'s queries and mutations as operations. *)
@@ -403,6 +451,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       ?batch:int ->
       ?ids:int ->
       ?cost:Graphql_select.Cost.t ->
+      ?on_budget:(Budget.t -> unit) ->
       Runner.client ->
       t
     (** [make runner] is the GraphQL client that sends its requests with
@@ -421,6 +470,11 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
           it, {!drain_all}, {!fetch} and {!lookup} put no more in a
           request than its limit allows, by their estimates. There is
           none by default.
+        - [on_budget] is called with the budget that each response
+          reports in its body ({!Budget.of_extensions}), as Shopify's do,
+          throttled ones included. GitHub and Linear report theirs in
+          headers, which the runner's client gives
+          ({!Budget.of_headers}).
 
         The base URL is the runner client's: GitHub Enterprise Server has
         its GraphQL API at [https://HOST/api/graphql], so give it a runner
@@ -434,6 +488,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       ?batch:int ->
       ?ids:int ->
       ?cost:Graphql_select.Cost.t ->
+      ?on_budget:(Budget.t -> unit) ->
       t ->
       t
     (** [with_ c] is the client [c] with other settings, such as

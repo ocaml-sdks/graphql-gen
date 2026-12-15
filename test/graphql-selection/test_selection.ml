@@ -398,7 +398,9 @@ let () =
     {|{"data":{"repository":{"issueOrPullRequest_1":{"__typename":"Issue","title":"A"},"issueOrPullRequest_2":{"__typename":"PullRequest"},"issueOrPullRequest_3":null}},
        "errors":[{"type":"NOT_FOUND","path":["repository","issueOrPullRequest_3"],"message":"Could not resolve to an issue or pull request with the number of 3."}]}|};
   print_endline "== Query.decode";
-  let reply data errors = { S.Response.data = Some data; errors } in
+  let reply data errors =
+    { S.Response.data = Some data; errors; extensions = None }
+  in
   let data =
     Jsont_bytesrw.decode_string Jsont.json {|{"viewer":{"login":"octocat"}}|}
     |> Result.get_ok
@@ -408,7 +410,7 @@ let () =
   | Error e -> Format.printf "  error: %a@." S.Error.pp e);
   match
     Query.decode (Query.viewer User.login)
-      { S.Response.data = None; errors = [] }
+      { S.Response.data = None; errors = []; extensions = None }
   with
   | Ok _ -> print_endline "  ok?"
   | Error e -> Format.printf "  no data: %a@." S.Error.pp e
@@ -1970,3 +1972,74 @@ let () =
       | [ Error e ] ->
           Format.printf "  drain_all ~max_pages:2: error: %a@." O.Failure.pp e
       | _ -> print_endline "  drain_all: not one result")
+
+(* The budget left: from GitHub's and Linear's headers, and from
+   Shopify's extensions, which on_budget gets, throttled or not. *)
+let () =
+  print_endline "==== the budget left";
+  let show name = function
+    | None -> Printf.printf "  %s: none\n" name
+    | Some (b : O.Budget.t) ->
+        let opt = function None -> "-" | Some f -> Printf.sprintf "%.17g" f in
+        Printf.printf
+          "  %s: remaining %.17g, limit %s, reset %s, restore rate %s, cost %s\n"
+          name b.remaining (opt b.limit) (opt b.reset) (opt b.restore_rate)
+          (opt b.cost)
+  in
+  show "GitHub"
+    (O.Budget.of_headers
+       [
+         ("X-RateLimit-Limit", "5000");
+         ("X-RateLimit-Remaining", "4990");
+         ("X-RateLimit-Reset", "1765000000");
+         ("X-RateLimit-Resource", "graphql");
+       ]);
+  show "Linear"
+    (O.Budget.of_headers
+       [
+         ("X-RateLimit-Requests-Remaining", "2400");
+         ("X-Complexity", "120");
+         ("X-RateLimit-Complexity-Limit", "3000000");
+         ("X-RateLimit-Complexity-Remaining", "2999880");
+         ("X-RateLimit-Complexity-Reset", "1765000000500");
+       ]);
+  show "Linear, requests only"
+    (O.Budget.of_headers
+       [
+         ("X-RateLimit-Requests-Limit", "2500");
+         ("X-RateLimit-Requests-Remaining", "2400");
+         ("X-RateLimit-Requests-Reset", "1765000000000");
+       ]);
+  show "no budget"
+    (O.Budget.of_headers [ ("content-type", "application/json") ]);
+  let cost actual =
+    Printf.sprintf
+      {|"extensions":{"cost":{"requestedQueryCost":502,"actualQueryCost":%s,"throttleStatus":{"maximumAvailable":2000.0,"currentlyAvailable":%s,"restoreRate":100.0}}}|}
+      actual
+      (if actual = "null" then "2" else "1548")
+  in
+  let answer body _ = body in
+  let budget_of (c : Pages.client) =
+    Run_pages.Client.make ~on_budget:(fun b -> show "on_budget" (Some b)) c
+  in
+  (match
+     Run_pages.query
+       (budget_of
+          (answer
+             (Printf.sprintf {|{"data":{"viewer":{"login":"a"}},%s}|}
+                (cost "450"))))
+       (Query.viewer User.login)
+   with
+  | Ok l -> Printf.printf "  viewer: %s\n" l
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
+  match
+    Run_pages.query
+      (budget_of
+         (answer
+            (Printf.sprintf
+               {|{"errors":[{"message":"Throttled","extensions":{"code":"THROTTLED"}}],%s}|}
+               (cost "null"))))
+      (Query.viewer User.login)
+  with
+  | Ok l -> Printf.printf "  viewer? %s\n" l
+  | Error e -> Format.printf "  throttled: %a@." O.Failure.pp e
