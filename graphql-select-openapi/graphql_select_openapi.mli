@@ -582,18 +582,18 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
     ?path:string ->
     ?compact:bool ->
     ?operation_name:string ->
-    ?batch:int ->
+    ?ids:int ->
     ?cost:Graphql_select.Cost.t ->
     ('k Graphql_select.Id.t list ->
     ('a option, Graphql_select.Error.t) result list Graphql_select.Query.t) ->
     'k Graphql_select.Id.t list ->
     ('a option, failure) result list Runner.Io.t
-  (** [lookup client nodes ids] is the result of each ID of [ids], in
-      order, from the queries [nodes chunk], where [nodes] is the [lookup]
-      of a type module, such as [Issue.lookup sel], and [chunk] up to
-      [batch] IDs of [ids], 100 by default, which is the most that
-      GitHub's [nodes] takes. Each ID is asked for once, however often it
-      comes in [ids]. For example, the titles of some issues:
+  (** [lookup client nodes l] is the result of each ID of [l], in order,
+      from the queries [nodes chunk], where [nodes] is the [lookup] of a
+      type module, such as [Issue.lookup sel], and [chunk] up to [ids] IDs
+      of [l], 100 by default, which is the most that GitHub's [nodes]
+      takes. Each chunk is a request of its own, and each ID is asked for
+      once, however often it comes in [l]. For example, the titles of some issues:
       {[
         let titles client ids = Run.lookup client (Issue.lookup Issue.title) ids
       ]}
@@ -604,5 +604,5 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       and otherwise fails each of its IDs. With a rule, [cost], a chunk
       that would cost more than its limit is halved before it is sent, as
       long as fewer IDs cost less. The requests are sent one after
-      another. Raises [Invalid_argument] if [batch] is below 1. *)
+      another. Raises [Invalid_argument] if [ids] is below 1. *)
 end

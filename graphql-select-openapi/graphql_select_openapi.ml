@@ -527,48 +527,6 @@ module Make (Runner : R.RUNNER) = struct
              keyed))
       keys
 
-  let drain_all client ?base_url ?path ?compact ?operation_name ?(batch = 10)
-      ?cost (pages : _ S.Page.t list) =
-    if batch < 1 then invalid_arg "Graphql_select_openapi.drain_all: batch < 1";
-    let pages = Array.of_list pages in
-    let n = Array.length pages in
-    (* The pages of each, last first; its next query; its failure. *)
-    let got = Array.map (fun (p : _ S.Page.t) -> [ p.items ]) pages in
-    let next = Array.map (fun (p : _ S.Page.t) -> p.next) pages in
-    let failed = Array.make n None in
-    let fail i e =
-      failed.(i) <- Some e;
-      next.(i) <- None
-    in
-    let rec rounds () =
-      match List.filter (fun i -> next.(i) <> None) (List.init n Fun.id) with
-      | [] ->
-          Runner.Io.return
-            (List.init n (fun i ->
-                 match failed.(i) with
-                 | Some e -> Error e
-                 | None -> Ok (List.concat (List.rev got.(i)))))
-      | pending ->
-          let item i =
-            {
-              q =
-                S.Selection.map
-                  (fun (p : _ S.Page.t) () ->
-                    got.(i) <- p.items :: got.(i);
-                    next.(i) <- p.next)
-                  (Option.get next.(i));
-              failed = fail i;
-              halves = None;
-            }
-          in
-          let* () =
-            send_batches client ?base_url ?path ?compact ?operation_name ?cost
-              ~batch (List.map item pending)
-          in
-          rounds ()
-    in
-    rounds ()
-
   (* Fetch.t: a round at a time. The lookups of a round are grouped by
      their document and variables, IDs aside; each group asks for its
      distinct IDs, [ids] to a [nodes] field, and its lookups, given the
@@ -686,70 +644,27 @@ module Make (Runner : R.RUNNER) = struct
     in
     go (t ())
 
-  let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100)
-      ?cost nodes ids =
-    if batch < 1 then invalid_arg "Graphql_select_openapi.lookup: batch < 1";
-    (* Each ID once, in the order of its first occurrence. *)
-    let seen = Hashtbl.create 64 in
-    let distinct =
-      List.filter
-        (fun id ->
-          let k = S.Id.to_string id in
-          (not (Hashtbl.mem seen k))
-          &&
-          (Hashtbl.add seen k ();
-           true))
-        ids
+  (* The next pages of all, a round at a time: each in a catch, so that
+     its failure is its own. *)
+  let drain_all client ?base_url ?path ?compact ?operation_name ?batch ?cost
+      pages =
+    let* r =
+      fetch client ?base_url ?path ?compact ?operation_name ?batch ?cost
+        (Fetch.map_p (fun p -> Fetch.catch (Fetch.drain p)) pages)
     in
-    let results = Hashtbl.create 64 in
-    let set id r = Hashtbl.replace results (S.Id.to_string id) r in
-    let rec send chunk =
-      let* r =
-        query client ?base_url ?path ?compact ?operation_name (nodes chunk)
-      in
-      match r with
-      | Ok l when List.length l = List.length chunk ->
-          List.iter2
-            (fun id r -> set id (Result.map_error (fun e -> (e :> failure)) r))
-            chunk l;
-          Runner.Io.return ()
-      | Ok l ->
-          let e =
-            `Decode
-              ( [],
-                Printf.sprintf "nodes: %d values for %d IDs" (List.length l)
-                  (List.length chunk) )
-          in
-          List.iter (fun id -> set id (Error e)) chunk;
-          Runner.Io.return ()
-      | Error e when List.length chunk > 1 && split_on e ->
-          let a, b = split_at (List.length chunk / 2) chunk in
-          let* () = send a in
-          send b
-      | Error e ->
-          List.iter (fun id -> set id (Error e)) chunk;
-          Runner.Io.return ()
+    match r with
+    | Ok l -> Runner.Io.return l
+    | Error _ -> assert false (* Each fetch is caught. *)
+
+  (* A lookup alone: its chunks one to a request. *)
+  let lookup client ?base_url ?path ?compact ?operation_name ?ids ?cost nodes
+      id_list =
+    let get = Fetch.fetch_node nodes in
+    let* r =
+      fetch client ?base_url ?path ?compact ?operation_name ~batch:1 ?ids ?cost
+        (Fetch.map_p (fun id -> Fetch.catch (get id)) id_list)
     in
-    (* A chunk that would cost more than the rule's limit, in halves, as
-       long as a half costs less than the whole. *)
-    let rec fit chunk =
-      match cost with
-      | Some c when List.length chunk > 1 ->
-          let e = S.Cost.estimate c (nodes chunk) and n = List.length chunk in
-          let first, second = split_at (n / 2) chunk in
-          if e > S.Cost.limit c && S.Cost.estimate c (nodes first) < e then
-            fit first @ fit second
-          else [ chunk ]
-      | _ -> [ chunk ]
-    in
-    let rec chunks = function
-      | [] ->
-          Runner.Io.return
-            (List.map (fun id -> Hashtbl.find results (S.Id.to_string id)) ids)
-      | l ->
-          let head, rest = split_at batch l in
-          let* () = iter_s send (fit head) in
-          chunks rest
-    in
-    chunks distinct
+    match r with
+    | Ok l -> Runner.Io.return l
+    | Error _ -> assert false (* Each fetch is caught. *)
 end
