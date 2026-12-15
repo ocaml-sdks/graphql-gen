@@ -1,4 +1,13 @@
-# GitHub GraphQL SDK for OCaml: design
+# The design of graphql-select
+
+This note is for those who work on graphql-gen's libraries, or build on
+them. It explains how they work and why, and what was considered and
+left aside. To write queries, read the
+[README](../README.md) and [The modules of an API's types](type-modules.md)
+instead.
+
+It started as the design of an SDK for GitHub's GraphQL API, which is
+still its main example.
 
 ## Summary
 
@@ -608,8 +617,9 @@ returns it, such as the one GitHub publishes, and emits plain OCaml
 modules. Nothing in it is specific to GitHub: a **profile** maps an
 API's custom scalars to OCaml types, and names the integer arguments
 small enough for an `int`. There are profiles for GitHub, for
-Cloudflare's Analytics API and for Shopify's Admin API. [Generating the modules](generator.md) shows
-how to run it and what it writes.
+Cloudflare's Analytics API and for Shopify's Admin API. [Generating the
+modules](generator.md) shows how to run it, and [The modules of an API's
+types](type-modules.md) what it writes.
 
 ### Module layout
 
@@ -660,7 +670,7 @@ Natively, Cloudflare's whole schema added 5.8 MB to a program. Part of
 that was the `orderBy` enums of all the datasets of a type, which their
 fields linked through their codecs, and part the filter it used, with
 an argument for each comparison of each column. With filters and orders
-as columns ([Generating the modules](generator.md)), it adds 0.8 MB.
+as columns ([The modules of an API's types](type-modules.md)), it adds 0.8 MB.
 
 The generator's `--keep` mode writes only the types that a list of
 types and fields reaches. With the account's Workers and a zone's

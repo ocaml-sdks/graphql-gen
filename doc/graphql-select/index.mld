@@ -33,25 +33,43 @@ schema lets the field [repository] be [null].
 Each GraphQL type of an API needs an OCaml module with one value per
 field, such as [Issue.title]. graphql-gen writes them from the API's
 schema: see
-{{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/generator.md}Generating
-the modules of a GraphQL API}. [Github_graphql] holds a few of GitHub's,
+{{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/type-modules.md}The
+modules of an API's types}. [Github_graphql] holds a few of GitHub's,
 generated from a part of its schema in
 {{:https://github.com/ocaml-sdks/graphql-gen/tree/main/test/graphql-selection/github}
 the repository's tests}.
 
 {1 Where to start}
 
+To write queries:
+
 - {!Graphql_select.Selection}: selections, and how to combine them.
 - {!Graphql_select.Query}: the document of a query, and how to decode the
   response. {!Graphql_select.Mutation} does the same for mutations.
 - {!Graphql_select.Error}: why a response does not give a value, such as
   a field that the server could not resolve.
-- {!Graphql_select.Field}: how to write the modules of an API's types.
 - {!Graphql_select.Cost}: what a query costs, by the rules of GitHub,
   Shopify and Linear, or of another API.
+- {{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/type-modules.md}The
+  modules of an API's types}: what the generated modules contain.
 
 The {{:https://github.com/ocaml-sdks/graphql-gen#readme}README} shows how
 to send queries with graphql-select-openapi.
+
+To write the modules of an API's types, or to send queries in your own
+way:
+
+- {{!Graphql_select.section-implementers}For the modules of an API's
+  types}: how the modules define their fields and lookups, with
+  {!Graphql_select.Field} and {!Graphql_select.Lookup}. The parts of
+  other modules under the headings "For generated modules" are for them
+  too.
+- The parts under the headings "For what sends queries", such as
+  {!Graphql_select.Query.prepare}: a query's request and the decoder of
+  its response.
+- {{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/generator.md}Generating
+  the modules of a GraphQL API}: graphql-gen writes the modules from the
+  API's schema.
 
 {1 Modules}
 

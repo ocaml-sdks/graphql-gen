@@ -13,6 +13,12 @@ Lwt, Eio or Async in native programs, or with Lwt in JavaScript.
   typed queries use: one module per GraphQL type, with one value per
   field.
 
+Most of this page is for those who write queries and send them. [Building
+on graphql-gen](#building-on-graphql-gen) is for those who make the
+modules of an API's types, for an SDK or for a program of their own, or
+who send queries in their own way. [Contributing](#contributing) is for
+those who work on this repository.
+
 ## Installing
 
 The packages are not released yet. Pin them from this repository and
@@ -111,8 +117,44 @@ let fetch client = Graphql.query client two_repositories
 This sends one document, which asks for both repositories, and decodes
 the response into a pair. `Github_graphql` is the library in
 `test/graphql-selection/github`, which graphql-gen generated from part
-of GitHub's schema. [Generating the modules](doc/generator.md) shows
-how.
+of GitHub's schema. [The modules of an API's types](doc/type-modules.md)
+shows what such modules contain.
+
+### Mutations
+
+A mutation is a selection on the root type `Mutation`, whose module has
+a function for each of the schema's mutations. Their arguments are
+often input objects, whose modules have a `make` function. This
+function stars a repository, and gives its number of stars afterwards:
+
+```ocaml
+let star client (repository : Types.repository Id.t) =
+  Graphql.mutation client
+    (Mutation.add_star
+       ~input:(Add_star_input.make ~starrable_id:repository ())
+       (Add_star_payload.starrable Starrable.stargazer_count))
+```
+
+The result is an `int option option`, since GitHub's schema lets both
+`addStar` and its `starrable` be `null`. A mutation takes IDs, which a
+query gives first:
+
+```ocaml
+let star_dune client =
+  let open Lwt.Syntax in
+  let* r = Graphql.query client (Query.repository ~owner:"ocaml" ~name:"dune" Repository.id) in
+  match r with
+  | Error e -> Lwt.return (Error e)
+  | Ok None -> Lwt.return (Ok None)
+  | Ok (Some id) -> star client id
+```
+
+The runners do not send a mutation again after a failure that it may
+have survived, such as a timeout, since it would then run twice. With
+the pacing of `Github_v4`, they send mutations one at a time, a second
+apart. Mutations combined with `and+` go in one document, and the server
+runs them in order. Two identical ones run twice: unlike a query's,
+a mutation's fields are never merged.
 
 ### Fetching every page of a connection
 
@@ -141,6 +183,8 @@ the next pages of an issue's labels come without the repository's other
 issues. `Graphql.drain_all` drains the labels of many issues at once.
 It sends the next pages together, ten to a request.
 
+### Queries in rounds
+
 `Graphql.fetch` runs queries that depend on each other's results in
 **rounds**, as in Haxl, a Haskell library from Facebook. The queries of a
 round go out together. `let*` waits for the previous round, and `map_p`
@@ -160,9 +204,52 @@ let issues_and_titles client ids =
       return (issues, titles))
 ```
 
-Both go out in the same request, each under its own key. A failed fetch
-fails the whole computation, unless `Fetch.catch` turns the failure into
-a value.
+Both go out in the same request, each under its own key.
+
+`let*` alone starts a new round. The function below fetches the open
+issues of a repository, with the first page of each issue's labels, then
+the other pages of the labels of every issue that has more, all of them
+in the rounds that follow:
+
+```ocaml
+let issue_with_labels =
+  let+ title = Issue.title and+ labels = Issue.labels_paged ~first:10 Label.name in
+  (title, labels)
+
+let open_issues_with_labels client =
+  Graphql.fetch client
+    Graphql_select_openapi.Fetch.(
+      let* issues =
+        fetch
+          (Query.repository ~owner:"ocaml" ~name:"dune"
+             (Repository.issues ~first:50 ~states:[ `OPEN ] (Connection.nodes issue_with_labels)))
+      in
+      map_p
+        (fun (title, labels) -> map (fun labels -> (title, labels)) (drain labels))
+        (Option.value issues ~default:[]))
+```
+
+The first round is one request. Each following round asks for the next
+page of every issue that has one, ten to a request, until no issue has
+more labels.
+
+A failed fetch fails the whole computation, unless `Fetch.catch` turns
+the failure into a value. Here, the number of stars of each of a list of
+repositories: one that does not exist gives an error, and the others
+their number:
+
+```ocaml
+let stars client repositories =
+  Graphql.fetch client
+    Graphql_select_openapi.Fetch.(
+      map_p
+        (fun (owner, name) -> catch (fetch (Query.repository ~owner ~name Repository.stargazer_count)))
+        repositories)
+```
+
+All the repositories go in one request. GitHub answers one that does
+not exist with `null` and a `NOT_FOUND` error, which fails its fetch
+alone.
 
 APIs limit how much a single request may ask for: GitHub to 500,000
 nodes, Shopify to 1,000 points. `Graphql_select.Cost` estimates the
@@ -178,16 +265,50 @@ let issues_and_titles' client ids =
     Graphql_select_openapi.Fetch.(map_p (fun id -> fetch_node titles id) ids)
 ```
 
+## Building on graphql-gen
+
+The queries above need a module for each GraphQL type of the API.
+graphql-gen writes them from the API's schema, as an introspection query
+returns it:
+
+<!-- $MDX skip -->
+```sh
+graphql-gen --library github_graphql --profile github schema.json github/
+```
+
+A **profile** maps the API's custom scalars to OCaml types, and a
+**keep list** restricts the output to the types that a program uses: a
+whole schema can give thousands of modules, which take minutes to
+build. [Generating the modules of a GraphQL API](doc/generator.md)
+explains both.
+
+The generated modules define their fields with `Graphql_select.Field`,
+and their `_paged` and `lookup` functions with `Graphql_select.Page` and
+`Graphql_select.Lookup`. A program that sends queries in its own way,
+rather than with graphql-select-openapi, uses
+`Graphql_select.Query.prepare`, which gives a query's request and the
+decoder of its response. The API documentation puts these parts under
+headings of their own, since a program that only writes queries does
+not need them.
+
 ## Documentation
 
-- [Generating the modules of a GraphQL API](doc/generator.md):
-  graphql-gen, its profiles, and what it writes.
-- [The design of graphql-select](doc/graphql-select-design.md):
-  selections, printing, decoding and errors, the generator, and the
-  executor.
+For those who write queries:
+
+- [The modules of an API's types](doc/type-modules.md): what the
+  generated modules contain, and how they follow the schema.
 - [The API documentation](https://ocaml-sdks.github.io/graphql-gen/).
 - [Running operations](https://github.com/ocaml-sdks/openapi-gen/blob/main/doc/runners.md),
   in openapi-gen: clients, retries, pacing and logs.
+
+For those who build on graphql-gen, or work on it:
+
+- [Generating the modules of a GraphQL API](doc/generator.md):
+  graphql-gen, its keep lists and profiles, and the size of what it
+  writes.
+- [The design of graphql-select](doc/graphql-select-design.md):
+  selections, printing, decoding and errors, the generator, and the
+  executor, with the choices made and the alternatives.
 
 ## Packages
 
@@ -200,7 +321,7 @@ let issues_and_titles' client ids =
 All three work with OCaml 4.14 or later. openapi-gen's Eio and Async runners
 need OCaml 5.1 or later.
 
-## Development
+## Contributing
 
 To work on this repository and openapi-gen together, put a checkout of
 openapi-gen in this directory, for example as a symbolic link. Git
@@ -224,7 +345,7 @@ The repository's directories:
   and the constructs of `test/generator/constructs`;
 - `checks/graphql/`: GraphQL requests with every runner of openapi-gen,
   against a fake server (`run.sh`), which CI runs;
-- `doc/`: the generator's guide and the design note.
+- `doc/`: the guides and the design note.
 
 ## Licence
 

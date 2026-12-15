@@ -15,8 +15,8 @@
     Each GraphQL type of an API needs an OCaml module with one value per
     field, made with the functions of {!Field}. graphql-gen writes them
     from the API's schema: see
-    {{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/generator.md}Generating
-    the modules of a GraphQL API}. The repository's tests have a few of
+    {{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/type-modules.md}The
+    modules of an API's types} for what they contain. The repository's tests have a few of
     GitHub's, generated from a part of its schema, in
     {{:https://github.com/ocaml-sdks/graphql-gen/tree/main/test/graphql-selection/github}
     the library [github_graphql]}, and this example uses them:
@@ -68,7 +68,14 @@
     This library sends nothing. It has no I/O, depends only on jsont and
     ptime, and nothing in it is specific to one API. The package
     [graphql-select-openapi] sends queries with openapi-gen's runners: see
-    [Graphql_select_openapi]. *)
+    [Graphql_select_openapi].
+
+    A program that writes queries needs only part of this module. The rest
+    is for those who write the modules of an API's types, as graphql-gen
+    does, and for those who send queries without graphql-select-openapi:
+    the last section, {!section-implementers}, and the parts of other
+    modules under the headings "For generated modules" and "For what sends
+    queries". *)
 
 (** {1 Responses}
 
@@ -118,6 +125,16 @@ module Response : sig
   (** Prints an error: its message, then its code and its path, when it
       has them. *)
 
+  type 'a reply = { data : 'a option; errors : error list }
+  (** A response: its [data], [None] when it is absent or [null], and its
+      [errors]. A reply with both is a {b partial result}: the parts of the
+      query that failed are [null] in [data], and [errors] says why. *)
+
+  type t = Jsont.json reply
+  (** A response whose data is left as JSON, as {!Query.decode} takes it. *)
+
+  (** {2 For what sends queries} *)
+
   val error_jsont : error Jsont.t
   (** The codec of an error. *)
 
@@ -127,17 +144,9 @@ module Response : sig
       [Graphql_select_openapi.errors] uses it on the body of a response
       that a runner rejected. *)
 
-  type 'a reply = { data : 'a option; errors : error list }
-  (** A response: its [data], [None] when it is absent or [null], and its
-      [errors]. A reply with both is a {b partial result}: the parts of the
-      query that failed are [null] in [data], and [errors] says why. *)
-
   val reply_jsont : 'a Jsont.t -> 'a reply Jsont.t
   (** [reply_jsont data] is the codec of a response whose [data] has the
       codec [data]. *)
-
-  type t = Jsont.json reply
-  (** A response whose data is left as JSON, as {!Query.decode} takes it. *)
 end
 
 type path = Response.path_item list
@@ -427,6 +436,8 @@ module Input : sig
   type +'k t
   (** An input object of type ['k], a phantom type. *)
 
+  (** {2 For generated modules} *)
+
   type field
   (** A field of an input object, or none. *)
 
@@ -479,18 +490,6 @@ module Filter : sig
   (** The comparisons of an array column, of type ['a] for an array of
       ['a]: [has], [hasall], [hasany], [nothas] and [isempty]. *)
 
-  val column :
-    ?list:'a list Jsont.t -> string -> 'a Jsont.t -> ('a, 'ops, 'k) column
-  (** [column name codec] is the column [name], whose values [codec]
-      encodes, and lists of them [list], by default [Jsont.list codec]:
-      for generated code. *)
-
-  val bytes : int list Jsont.t
-  (** Encodes a list of bytes, from 0 to 255, as a string in base64, as
-      Cloudflare's [bytes], which takes the lists of its columns of type
-      [uint8]: [isPreview_in]. Raises [Invalid_argument] on a value out of
-      range. *)
-
   val make : 'k condition list -> 'k Input.t
   (** [make conditions] is the filter of all [conditions]. *)
 
@@ -537,6 +536,19 @@ module Filter : sig
 
   val or_ : 'k condition list list -> 'k condition
   (** [or_ filters]: one of [filters] holds, at least. *)
+
+  (** {2 For generated modules} *)
+
+  val column :
+    ?list:'a list Jsont.t -> string -> 'a Jsont.t -> ('a, 'ops, 'k) column
+  (** [column name codec] is the column [name], whose values [codec]
+      encodes, and lists of them [list], by default [Jsont.list codec]. *)
+
+  val bytes : int list Jsont.t
+  (** Encodes a list of bytes, from 0 to 255, as a string in base64, as
+      Cloudflare's [bytes], which takes the lists of its columns of type
+      [uint8]: [isPreview_in]. Raises [Invalid_argument] on a value out of
+      range. *)
 end
 
 (** Orders, enums whose values are each column with [_ASC] or [_DESC]
@@ -554,9 +566,6 @@ module Order : sig
   type 'k t
   (** An order, a value of the enum. *)
 
-  val column : string -> 'k column
-  (** [column name] is the column [name]: for generated code. *)
-
   val asc : 'k column -> 'k t
   (** [asc c] orders by [c], ascending: the value [c_ASC]. *)
 
@@ -565,6 +574,11 @@ module Order : sig
 
   val to_string : 'k t -> string
   (** [to_string t] is the enum's value, such as ["date_ASC"]. *)
+
+  (** {2 For generated modules} *)
+
+  val column : string -> 'k column
+  (** [column name] is the column [name]. *)
 
   val jsont : 'k t Jsont.t
   (** Encodes an order, for {!Graphql_select.Field.val-arg}. *)
@@ -608,6 +622,8 @@ module Request : sig
   (** The document [query], the values of its [variables] by name, and the
       name of the operation to run, if the request gives one. *)
 
+  (** {2 For what sends queries} *)
+
   val to_json : t -> Jsont.json
   (** The request's JSON body:
       [{"query": ..., "variables": ..., "operationName": ...}].
@@ -637,15 +653,16 @@ module Query : sig
 
   val decode : 'a t -> Response.t -> ('a, Error.t) result
   (** [decode q r] is the value of the query [q] read from the response [r]
-      to [request q], or why there is none.
+      to [request q], or why there is none. *)
+
+  (** {2 For what sends queries}
 
       [Graphql_select_openapi], in the package graphql-select-openapi,
       sends the request and decodes the response. To do it yourself, send
-      {!Graphql_select.Request.to_json} of [request q] as
-      the JSON body of a [POST] to the API's GraphQL endpoint, and read the
-      body of the response with the codec
-      [Response.reply_jsont Jsont.json]. With the library [jsont.bytesrw],
-      which this package does not depend on:
+      {!Graphql_select.Request.to_json} of [request q] as the JSON body of
+      a [POST] to the API's GraphQL endpoint, and read the body of the
+      response with the codec [Response.reply_jsont Jsont.json]. With the
+      library [jsont.bytesrw], which this package does not depend on:
       {[
         let body = Jsont_bytesrw.encode_string Jsont.json (Request.to_json (Query.request q))
 
@@ -663,8 +680,8 @@ module Query : sig
     'a t ->
     Request.t * (Response.t -> ('a, Error.t) result)
   (** [prepare q] is [request q] and [decode q], with the document printed
-      once rather than twice. It is for what sends queries, such as
-      [Graphql_select_openapi.Query.op]. *)
+      once rather than twice, as [Graphql_select_openapi.Query.op] uses
+      them. *)
 
   val directives_key : 'a t -> string
   (** [directives_key q] is the directives of the operation that [q]
@@ -716,6 +733,8 @@ module Mutation : sig
   val decode : 'a t -> Response.t -> ('a, Error.t) result
   (** As {!Graphql_select.Query.decode}. *)
 
+  (** {2 For what sends queries} *)
+
   val prepare :
     ?compact:bool ->
     ?operation_name:string ->
@@ -760,7 +779,7 @@ module Page : sig
             again. *)
   }
 
-  (** {2 For the generated modules} *)
+  (** {2 For generated modules} *)
 
   val field :
     typename:string ->
@@ -850,6 +869,12 @@ module Cost : sig
   (** [limit t] is the most that a request may cost by [t], in points. *)
 end
 
+(** {1:implementers For the modules of an API's types}
+
+    Generated modules, and modules written by hand in their style, define
+    their fields and their lookups with these functions. A program that
+    only writes queries does not need them. *)
+
 (** Lookups of many objects by their ID.
 
     The type modules have, for each object type that [Query.node] can
@@ -876,7 +901,7 @@ module Lookup : sig
       [typename], or when its value does not decode. *)
 end
 
-(** {1 Defining fields}
+(** {2 Defining fields}
 
     The modules of an API's types define their fields with these
     functions. These are two fields of GitHub's [Repository] type, in the
