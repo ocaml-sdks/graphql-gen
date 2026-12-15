@@ -1269,3 +1269,27 @@ query {
   }
 }
   both login login: a, b
+==== stopping early, and at most so many pages
+  request: after=-
+  request: after=P2
+  fold_pages_until: Windows: c; pages asked: (first), P2
+  (a request)
+  (a request)
+  fold_next_until, two names: dune, opam
+    1 answers left
+  (a request)
+  drain ~max_pages:1: error: more pages than the limit, 1
+    2 answers left
+  (a request)
+  (a request)
+  drain ~max_pages:2: error: more pages than the limit, 2
+    1 answers left
+  (a request)
+  (a request)
+  (a request)
+  drain ~max_pages:3: dune, opam, odoc
+    0 answers left
+  (a request)
+  (a request)
+  drain_all ~max_pages:2: error: more pages than the limit, 2
+    1 answers left

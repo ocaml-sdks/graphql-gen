@@ -69,7 +69,7 @@ let classify = R.Retry.graphql_rate_limits
 
 (* Selections. *)
 
-type failure = [ S.Error.t | `Failed of R.error ]
+type failure = [ S.Error.t | `Failed of R.error | `Page_limit of int ]
 
 (* A server error, such as GitHub's 502 after a 10 s timeout, or an
    authentication/authorization error (401/403), is a failed request even
@@ -84,10 +84,12 @@ let failure (e : R.error) : failure =
 
 let failure_errors : failure -> _ = function
   | `Failed e -> errors e
+  | `Page_limit _ -> []
   | #S.Error.t as e -> S.Error.errors e
 
 let pp_failure ppf : failure -> unit = function
   | `Failed e -> Format.fprintf ppf "request failed: %a" R.pp_error e
+  | `Page_limit n -> Format.fprintf ppf "more pages than the limit, %d" n
   | #S.Error.t as e -> S.Error.pp ppf e
 
 let selection_op ~prepare ~mutation ?base_url ?path ?compact ?operation_name sel
@@ -320,14 +322,15 @@ module Fetch = struct
       Blocked
         ([ Node { key; id = k; register; estimate } ], fun () -> await cell)
 
-  let drain (p : _ S.Page.t) () =
-    let rec go acc (p : _ S.Page.t) =
+  let drain ?max_pages (p : _ S.Page.t) () =
+    let rec go n acc (p : _ S.Page.t) =
       let acc = List.rev_append p.items acc in
-      match p.next with
-      | None -> Done (List.rev acc)
-      | Some q -> bind_step (fetch q ()) (go acc)
+      match (p.next, max_pages) with
+      | None, _ -> Done (List.rev acc)
+      | Some _, Some m when n >= m -> Failed (`Page_limit m)
+      | Some q, _ -> bind_step (fetch q ()) (go (n + 1) acc)
     in
-    go [] p
+    go 1 [] p
 
   module Syntax = struct
     let ( let* ) = bind
@@ -438,27 +441,33 @@ module Make (Runner : R.RUNNER) = struct
          variables)
       acc
 
-  let fold_pages c ?operation_name ?after page_query f acc =
+  let fold_pages_until c ?operation_name ?after page_query f acc =
     let rec page after acc =
       let* r = run c (query_op c ?operation_name (page_query after)) in
       match r with
       | Error e -> Runner.Io.return (Error e)
       | Ok (items, (info : S.Connection.page_info)) -> (
-          let* acc = f acc items in
-          match info with
-          | { has_next_page = true; end_cursor = Some c } when Some c <> after
-            ->
-              page (Some c) acc
-          | _ -> Runner.Io.return (Ok acc))
+          let* step = f acc items in
+          match (step, info) with
+          | `Stop acc, _ -> Runner.Io.return (Ok acc)
+          | `Continue acc, { has_next_page = true; end_cursor = Some cursor }
+            when Some cursor <> after ->
+              page (Some cursor) acc
+          | `Continue acc, _ -> Runner.Io.return (Ok acc))
     in
     page after acc
 
-  let fold_next c ?operation_name (p : _ S.Page.t) f acc =
+  let continue f acc items = Runner.Io.map (fun a -> `Continue a) (f acc items)
+
+  let fold_pages c ?operation_name ?after page_query f acc =
+    fold_pages_until c ?operation_name ?after page_query (continue f) acc
+
+  let fold_next_until c ?operation_name (p : _ S.Page.t) f acc =
     let rec go (p : _ S.Page.t) acc =
-      let* acc = f acc p.items in
-      match p.next with
-      | None -> Runner.Io.return (Ok acc)
-      | Some q -> (
+      let* step = f acc p.items in
+      match (step, p.next) with
+      | `Stop acc, _ | `Continue acc, None -> Runner.Io.return (Ok acc)
+      | `Continue acc, Some q -> (
           let* r = query c ?operation_name q in
           match r with
           | Error e -> Runner.Io.return (Error e)
@@ -466,13 +475,22 @@ module Make (Runner : R.RUNNER) = struct
     in
     go p acc
 
-  let drain c ?operation_name p =
-    let* r =
-      fold_next c ?operation_name p
-        (fun acc l -> Runner.Io.return (List.rev_append l acc))
-        []
+  let fold_next c ?operation_name p f acc =
+    fold_next_until c ?operation_name p (continue f) acc
+
+  let drain c ?operation_name ?max_pages (p : _ S.Page.t) =
+    let rec go n acc (p : _ S.Page.t) =
+      let acc = List.rev_append p.items acc in
+      match (p.next, max_pages) with
+      | None, _ -> Runner.Io.return (Ok (List.rev acc))
+      | Some _, Some m when n >= m -> Runner.Io.return (Error (`Page_limit m))
+      | Some q, _ -> (
+          let* r = query c ?operation_name q in
+          match r with
+          | Error e -> Runner.Io.return (Error e)
+          | Ok p -> go (n + 1) acc p)
     in
-    Runner.Io.return (Result.map List.rev r)
+    go 1 [] p
 
   (* A failure of a whole batch that one of its queries may cause, and that
      the batch's halves may not: a document that the server rejects, for
@@ -680,10 +698,10 @@ module Make (Runner : R.RUNNER) = struct
      its failure is its own. *)
   let fetch (c : Client.t) = fetch_with ~batch:c.batch c
 
-  let drain_all c ?operation_name pages =
+  let drain_all c ?operation_name ?max_pages pages =
     let* r =
       fetch c ?operation_name
-        (Fetch.map_p (fun p -> Fetch.catch (Fetch.drain p)) pages)
+        (Fetch.map_p (fun p -> Fetch.catch (Fetch.drain ?max_pages p)) pages)
     in
     match r with
     | Ok l -> Runner.Io.return l

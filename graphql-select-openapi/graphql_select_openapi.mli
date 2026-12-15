@@ -166,12 +166,17 @@ val classify :
 
     {!Graphql_select}'s queries and mutations as operations. *)
 
-type failure = [ Graphql_select.Error.t | `Failed of Openapi_runner.error ]
+type failure =
+  [ Graphql_select.Error.t
+  | `Failed of Openapi_runner.error
+  | `Page_limit of int ]
 (** Why a typed query fails: a failure of {!Graphql_select.Error.t},
     where a response with GraphQL errors and no data is [`Rejected], or
     [`Failed] when the request fails otherwise. That is the case when no
     response comes, when the request hits a rate limit, and when the status
-    is an error and the body has no GraphQL errors. *)
+    is an error and the body has no GraphQL errors. [`Page_limit n] is a
+    connection with more than [n] pages, which [~max_pages:n] refused to
+    drain ({!Make.drain}). *)
 
 val failure : Openapi_runner.error -> failure
 (** [failure e] is the failure for the runner's error [e]: [`Rejected]
@@ -331,11 +336,12 @@ module Fetch : sig
   val map_p : ('a -> 'b t) -> 'a list -> 'b list t
   (** [map_p f l] is [all (List.map f l)]. *)
 
-  val drain : 'a Graphql_select.Page.t -> 'a list t
+  val drain : ?max_pages:int -> 'a Graphql_select.Page.t -> 'a list t
   (** [drain p] is the items of [p] and of the pages after it, a page a
       round: [map_p drain pages] gets the next pages of all of [pages] in
       the same rounds, beside the other fetches of each round, as
-      {!Make.drain_all} does. *)
+      {!Make.drain_all} does. With [~max_pages:n], it fails with
+      [`Page_limit n] rather than get more than [n] pages, [p] included. *)
 
   val catch : 'a t -> ('a, failure) result t
   (** [catch t] gives the failure of [t] as a value, so that it does not
@@ -524,7 +530,33 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       and a [NOT_FOUND] error: the fold then fails with that error. Each
       query is sent whole again, with the new cursor: the other
       fields it selects are fetched again with each page. The first
-      failure stops the fold, and gives the failure, as {!run} does. *)
+      failure stops the fold, and gives the failure, as {!run} does.
+      {!fold_pages_until} can stop before the last page. *)
+
+  val fold_pages_until :
+    Client.t ->
+    ?operation_name:string ->
+    ?after:string ->
+    (string option ->
+    ('items * Graphql_select.Connection.page_info) Graphql_select.Query.t) ->
+    ('acc -> 'items -> [ `Continue of 'acc | `Stop of 'acc ] Runner.Io.t) ->
+    'acc ->
+    ('acc, failure) result Runner.Io.t
+  (** [fold_pages_until client query f acc] is {!fold_pages}, but [f] says
+      whether to go on: [`Continue acc] asks for the next page, if there
+      is one, and [`Stop acc] ends the fold with [acc], without asking for
+      more. For example, the first open issue whose title starts with
+      "Windows", with [open_issues] as above:
+      {[
+        let first_windows_issue client =
+          Run.fold_pages_until client open_issues
+            (fun _ titles ->
+              Runner.Io.return
+                (match List.find_opt (String.starts_with ~prefix:"Windows") titles with
+                | Some t -> `Stop (Some t)
+                | None -> `Continue None))
+            None
+      ]} *)
 
   val fold_next :
     Client.t ->
@@ -539,13 +571,39 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       [acc]. The first failure stops the fold, and gives the failure, as
       {!run} does: [f] has seen the pages before it. *)
 
-  val drain :
+  val fold_next_until :
     Client.t ->
     ?operation_name:string ->
     'a Graphql_select.Page.t ->
+    ('acc -> 'a list -> [ `Continue of 'acc | `Stop of 'acc ] Runner.Io.t) ->
+    'acc ->
+    ('acc, failure) result Runner.Io.t
+  (** [fold_next_until client page f acc] is {!fold_next}, but [f] says
+      whether to go on, as for {!fold_pages_until}. For example, the
+      first 200 labels of an issue at most, from a page of them:
+      {[
+        let first_labels client (labels : string Graphql_select.Page.t) =
+          Run.fold_next_until client labels
+            (fun acc l ->
+              let acc = acc @ l in
+              Runner.Io.return
+                (if List.length acc >= 200 then `Stop (List.filteri (fun i _ -> i < 200) acc)
+                 else `Continue acc))
+            []
+      ]} *)
+
+  val drain :
+    Client.t ->
+    ?operation_name:string ->
+    ?max_pages:int ->
+    'a Graphql_select.Page.t ->
     ('a list, failure) result Runner.Io.t
   (** [drain client page] is the nodes of [page] and of the pages after
-      it, in order, as {!fold_next} gets them. For example, the names of
+      it, in order, as {!fold_next} gets them. With [~max_pages:n], it
+      fails with [`Page_limit n] rather than get more than [n] pages,
+      [page] included: a guard against a connection far longer than
+      expected. To keep the nodes of the first pages, use
+      {!fold_next_until}. For example, the names of
       all the labels of an issue, from the page that a query got with
       [Issue.labels_paged ~first:100 Label.name]:
       {[
@@ -559,6 +617,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
   val drain_all :
     Client.t ->
     ?operation_name:string ->
+    ?max_pages:int ->
     'a Graphql_select.Page.t list ->
     ('a list, failure) result list Runner.Io.t
   (** [drain_all client pages] is what {!drain} gives for each page of
@@ -587,7 +646,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       the request. With the client's [cost] rule, a request holds no more
       queries than the rule's limit allows, by their estimates, so that an
       API that limits the cost of a request, such as Shopify, does not
-      reject it. The requests are sent one after another. *)
+      reject it. The requests are sent one after another. [max_pages] is
+      as for {!drain}, for each page of [pages]. *)
 
   val fetch :
     Client.t ->

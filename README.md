@@ -179,6 +179,11 @@ let issue_titles client =
   | Ok (Some page) -> Graphql.drain client page
 ```
 
+`drain` gets every page. `Graphql.fold_next_until` stops when its
+function says so, for example after the first hundred titles, and
+`drain ~max_pages:n` fails rather than get more than `n` pages, a guard
+against a connection far longer than expected.
+
 When a connection belongs to an object, the query for its next page
 asks for that connection alone. It finds the object again by its `id`
 through GitHub's root field `node`, and the `_paged` variant selects

@@ -1881,3 +1881,92 @@ let () =
   with
   | Ok (a, b) -> Printf.printf "  both login login: %s, %s\n" a b
   | Error e -> Format.printf "  both login login: error: %a@." O.pp_failure e
+
+(* Stopping early: fold_pages_until and fold_next_until ask for no page
+   after a `Stop; max_pages fails a drain with `Page_limit rather than
+   get more pages. *)
+let () =
+  print_endline "==== stopping early, and at most so many pages";
+  let open_issues after =
+    Query.repository ~owner:"ocaml" ~name:"dune"
+      (Repository.issues ~first:2 ?after (Connection.page Issue.title))
+    |> Connection.or_empty
+  in
+  let asked = ref [] in
+  let answer cursor =
+    asked := Option.value cursor ~default:"(first)" :: !asked;
+    let nodes, next =
+      match cursor with
+      | None -> ([ "a"; "b" ], Some "P2")
+      | Some "P2" -> ([ "Windows: c"; "d" ], Some "P3")
+      | _ -> ([ "e" ], None)
+    in
+    Printf.sprintf
+      {|{"data":{"repository":{"issues":{"nodes":[%s],"pageInfo":{"hasNextPage":%b,"endCursor":%s}}}}}|}
+      (String.concat ","
+         (List.map (fun t -> Printf.sprintf {|{"title":%S}|} t) nodes))
+      (next <> None)
+      (match next with Some c -> Printf.sprintf "%S" c | None -> "null")
+  in
+  (match
+     Run_pages.fold_pages_until
+       (Run_pages.Client.make answer)
+       open_issues
+       (fun _ titles ->
+         match List.find_opt (String.starts_with ~prefix:"Windows") titles with
+         | Some t -> `Stop (Some t)
+         | None -> `Continue None)
+       None
+   with
+  | Ok t ->
+      Printf.printf "  fold_pages_until: %s; pages asked: %s\n"
+        (Option.value t ~default:"none")
+        (String.concat ", " (List.rev !asked))
+  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  let search =
+    Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY
+      (Search_result_item.on_repository Repository.name)
+  in
+  let answers () =
+    [
+      {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"dune"}],"pageInfo":{"hasNextPage":true,"endCursor":"S2"}}}}|};
+      {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"opam"}],"pageInfo":{"hasNextPage":true,"endCursor":"S3"}}}}|};
+      {|{"data":{"search":{"nodes":[{"__typename":"Repository","name":"odoc"}],"pageInfo":{"hasNextPage":false,"endCursor":"S4"}}}}|};
+    ]
+  in
+  let names l = String.concat ", " (List.filter_map Fun.id l) in
+  let with_first_page f =
+    let script = Script.client ~quiet:true (answers ()) in
+    let client = Run_script.Client.make script in
+    match Run_script.query client search with
+    | Error e -> Format.printf "  error: %a@." O.pp_failure e
+    | Ok page ->
+        f client page;
+        Printf.printf "    %d answers left\n" (List.length script.answers)
+  in
+  with_first_page (fun client page ->
+      match
+        Run_script.fold_next_until client page
+          (fun acc l ->
+            let acc = acc @ l in
+            if List.length acc >= 2 then `Stop acc else `Continue acc)
+          []
+      with
+      | Ok l -> Printf.printf "  fold_next_until, two names: %s\n" (names l)
+      | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  List.iter
+    (fun max_pages ->
+      with_first_page (fun client page ->
+          match Run_script.drain client ~max_pages page with
+          | Ok l ->
+              Printf.printf "  drain ~max_pages:%d: %s\n" max_pages (names l)
+          | Error e ->
+              Format.printf "  drain ~max_pages:%d: error: %a@." max_pages
+                O.pp_failure e))
+    [ 1; 2; 3 ];
+  with_first_page (fun client page ->
+      match Run_script.drain_all client ~max_pages:2 [ page ] with
+      | [ Ok l ] -> Printf.printf "  drain_all ~max_pages:2: %s\n" (names l)
+      | [ Error e ] ->
+          Format.printf "  drain_all ~max_pages:2: error: %a@." O.pp_failure e
+      | _ -> print_endline "  drain_all: not one result")
