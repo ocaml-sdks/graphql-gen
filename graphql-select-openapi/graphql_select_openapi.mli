@@ -279,10 +279,11 @@ val result :
     with another query's, so that a failure stays its own.
 
     A failed fetch fails the computation, unless {!Fetch.catch} makes it a
-    value. A fetch keeps its result for what follows it, so a computation
-    is to be run once at a time: two runs of the same value at once would
-    see each other's results. Open [Fetch.Syntax] rather than [Fetch] where a selection is
-    written: [Fetch] has its own [map] and [both]. *)
+    value. A computation is a value like a selection: it can be run as
+    often as wanted, and several times at once. Each run sends its own
+    requests. [both t t] runs [t] twice in the same rounds, and sends its
+    queries twice. Open [Fetch.Syntax] rather than [Fetch] where a
+    selection is written: [Fetch] has its own [map] and [both]. *)
 module Fetch : sig
   type 'a t
   (** A computation that fetches, and gives an ['a]. *)

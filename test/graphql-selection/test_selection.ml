@@ -1752,3 +1752,80 @@ let () =
   in
   Printf.printf "  GitHub deep overflow saturates positive: %b\n"
     (S.Cost.estimate (S.Cost.github ()) deep > 0)
+
+(* A Fetch.t runs as often as wanted, and twice at once: each run has
+   cells of its own for the results of its requests. [Reentrant] starts a
+   second run of the same value in the middle of the first one's round,
+   between its two requests, as a concurrent runner can: the first run
+   still gets its own answers. *)
+module Reentrant = struct
+  module Io = Fake.Io
+
+  type client = {
+    script : Script.client;
+    mutable requests : int;
+    mutable during_second : (unit -> unit) option;
+  }
+
+  let run c op =
+    c.requests <- c.requests + 1;
+    (if c.requests = 2 then
+       match c.during_second with
+       | Some f ->
+           c.during_second <- None;
+           f ()
+       | None -> ());
+    Script.run c.script op
+end
+
+module Run_reentrant = O.Make (Reentrant)
+
+let () =
+  print_endline "==== Fetch: a value run twice, and twice at once";
+  let login = O.Fetch.fetch (Query.viewer User.login) in
+  let stars =
+    O.Fetch.fetch
+      (Query.repository ~owner:"ocaml" ~name:"dune" Repository.stargazer_count)
+  in
+  let v = O.Fetch.both login stars in
+  let answer login stars =
+    [
+      Printf.sprintf {|{"data":{"viewer":{"login":%S}}}|} login;
+      Printf.sprintf {|{"data":{"repository":{"stargazerCount":%d}}}|} stars;
+    ]
+  in
+  let show name = function
+    | Ok (login, stars) ->
+        Printf.printf "  %s: %s, %s\n" name login
+          (match stars with Some n -> string_of_int n | None -> "-")
+    | Error e -> Format.printf "  %s: error: %a@." name O.pp_failure e
+  in
+  let client =
+    Script.client ~quiet:true (answer "first" 1 @ answer "second" 2)
+  in
+  show "first run" (Run_script.fetch ~batch:1 client v);
+  show "second run" (Run_script.fetch ~batch:1 client v);
+  (* The first run's answers, then the second's, which comes in the
+     middle of the first. *)
+  let script =
+    Script.client ~quiet:true
+      ([ List.hd (answer "outer" 1) ]
+      @ answer "inner" 2
+      @ [ List.nth (answer "outer" 1) 1 ])
+  in
+  let c = { Reentrant.script; requests = 0; during_second = None } in
+  let inner = ref None in
+  c.during_second <-
+    Some (fun () -> inner := Some (Run_reentrant.fetch ~batch:1 c v));
+  let outer = Run_reentrant.fetch ~batch:1 c v in
+  show "outer run" outer;
+  Option.iter (show "inner run, during the outer one") !inner;
+  (* [both f f]: two fetches of one value, each with its own result, in
+     one round: the query is sent twice. *)
+  let client =
+    Script.client
+      [ {|{"data":{"viewer_1":{"login":"a"},"viewer_2":{"login":"b"}}}|} ]
+  in
+  match Run_script.fetch client (O.Fetch.both login login) with
+  | Ok (a, b) -> Printf.printf "  both login login: %s, %s\n" a b
+  | Error e -> Format.printf "  both login login: error: %a@." O.pp_failure e

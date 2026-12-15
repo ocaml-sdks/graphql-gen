@@ -1246,3 +1246,26 @@ query($country: CountryCode) @inContext(country: $country) {
   Linear with pageInfo: 14
   Shopify nodes(3 IDs): 4
   GitHub deep overflow saturates positive: true
+==== Fetch: a value run twice, and twice at once
+  (a request)
+  (a request)
+  first run: first, 1
+  (a request)
+  (a request)
+  second run: second, 2
+  (a request)
+  (a request)
+  (a request)
+  (a request)
+  outer run: outer, 1
+  inner run, during the outer one: inner, 2
+== request
+query {
+  viewer_1: viewer {
+    login
+  }
+  viewer_2: viewer {
+    login
+  }
+}
+  both login login: a, b

@@ -146,33 +146,46 @@ module Fetch = struct
       }
         -> request
 
-  type 'a t =
+  (* Where a run of a computation is: done, failed, or blocked on the
+     requests of a round, with what follows once their results are in. *)
+  type 'a step =
     | Done of 'a
     | Failed of failure
-    | Blocked of request list * (unit -> 'a t)
+    | Blocked of request list * (unit -> 'a step)
 
-  let return v = Done v
-  let fail e = Failed e
+  (* A computation makes its steps when a run starts, so that the cells
+     that receive the results of its requests are the run's own: the
+     same value can run twice, or twice at once. *)
+  type 'a t = unit -> 'a step
 
-  let rec map f = function
+  let return v () = Done v
+  let fail e () = Failed e
+
+  let rec map_step f = function
     | Done v -> Done (f v)
     | Failed e -> Failed e
-    | Blocked (r, k) -> Blocked (r, fun () -> map f (k ()))
+    | Blocked (r, k) -> Blocked (r, fun () -> map_step f (k ()))
 
-  let rec bind t f =
+  let map f t () = map_step f (t ())
+
+  let rec bind_step t f =
     match t with
     | Done v -> f v
     | Failed e -> Failed e
-    | Blocked (r, k) -> Blocked (r, fun () -> bind (k ()) f)
+    | Blocked (r, k) -> Blocked (r, fun () -> bind_step (k ()) f)
 
-  let rec catch = function
+  let bind t f () = bind_step (t ()) (fun v -> f v ())
+
+  let rec catch_step = function
     | Done v -> Done (Ok v)
     | Failed e -> Done (Error e)
-    | Blocked (r, k) -> Blocked (r, fun () -> catch (k ()))
+    | Blocked (r, k) -> Blocked (r, fun () -> catch_step (k ()))
+
+  let catch t () = catch_step (t ())
 
   (* The requests of all that are blocked go in one round. A failure fails
      the whole at once: what the others would still fetch is not needed. *)
-  let rec all l =
+  let rec all_steps l =
     match List.find_map (function Failed e -> Some e | _ -> None) l with
     | Some e -> Failed e
     | None ->
@@ -182,17 +195,21 @@ module Fetch = struct
           Blocked
             ( List.concat_map (function Blocked (r, _) -> r | _ -> []) l,
               fun () ->
-                all (List.map (function Blocked (_, k) -> k () | t -> t) l) )
+                all_steps
+                  (List.map (function Blocked (_, k) -> k () | t -> t) l) )
 
-  let rec both a b =
+  let all l () = all_steps (List.map (fun t -> t ()) l)
+
+  let rec both_steps a b =
     match (a, b) with
     | Failed e, _ | _, Failed e -> Failed e
     | Done x, Done y -> Done (x, y)
-    | Done x, Blocked (r, k) -> Blocked (r, fun () -> both (Done x) (k ()))
-    | Blocked (r, k), Done y -> Blocked (r, fun () -> both (k ()) (Done y))
+    | Done x, Blocked (r, k) -> Blocked (r, fun () -> both_steps (Done x) (k ()))
+    | Blocked (r, k), Done y -> Blocked (r, fun () -> both_steps (k ()) (Done y))
     | Blocked (r, k), Blocked (r', k') ->
-        Blocked (r @ r', fun () -> both (k ()) (k' ()))
+        Blocked (r @ r', fun () -> both_steps (k ()) (k' ()))
 
+  let both a b () = both_steps (a ()) (b ())
   let map_p f l = all (List.map f l)
 
   (* What a request gives, once its round is over. *)
@@ -205,7 +222,7 @@ module Fetch = struct
           (`Decode
              ([], "Graphql_select_openapi.Fetch: a request without a result"))
 
-  let fetch q =
+  let fetch q () =
     let cell = ref None in
     Blocked ([ Query (q, fun r -> cell := Some r) ], fun () -> await cell)
 
@@ -284,7 +301,7 @@ module Fetch = struct
       in
       (Tag.Slot entries, build)
     in
-    fun (id : k S.Id.t) ->
+    fun (id : k S.Id.t) () ->
       let cell = ref None in
       let k = S.Id.to_string id in
       let give r = cell := Some r in
@@ -303,12 +320,12 @@ module Fetch = struct
       Blocked
         ([ Node { key; id = k; register; estimate } ], fun () -> await cell)
 
-  let drain (p : _ S.Page.t) =
+  let drain (p : _ S.Page.t) () =
     let rec go acc (p : _ S.Page.t) =
       let acc = List.rev_append p.items acc in
       match p.next with
       | None -> Done (List.rev acc)
-      | Some q -> bind (fetch q) (go acc)
+      | Some q -> bind_step (fetch q ()) (go acc)
     in
     go [] p
 
@@ -667,7 +684,7 @@ module Make (Runner : R.RUNNER) = struct
           let* () = round requests in
           go (k ())
     in
-    go t
+    go (t ())
 
   let lookup client ?base_url ?path ?compact ?operation_name ?(batch = 100)
       ?cost nodes ids =
