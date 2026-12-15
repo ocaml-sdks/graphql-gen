@@ -50,7 +50,7 @@ module Make (Runner : R.RUNNER) = struct
     let line name outcome = Printf.bprintf b "%-34s %s\n" name outcome in
     let path case = Printf.sprintf "/graphql/%s/%s" case id in
     let error e =
-      match G.errors e with
+      match G.Document.errors e with
       | [] -> Format.asprintf "error: %a" R.pp_error e
       | l ->
           Printf.sprintf "error: %s%s"
@@ -60,7 +60,8 @@ module Make (Runner : R.RUNNER) = struct
     in
     let case name ?(query = query) c =
       let* r =
-        Runner.run client (G.op ~path:(path c) ~query (viewer user_jsont))
+        Runner.run client
+          (G.Document.op ~path:(path c) ~query (viewer user_jsont))
       in
       line name
         (match r with
@@ -86,7 +87,7 @@ module Make (Runner : R.RUNNER) = struct
         ~query:"mutation { viewer { login } }" "timeout_mutation"
     in
     let* r =
-      P.fold_connection
+      P.Document.fold_connection
         (P.Client.make ~path:(path "connection") client)
         ~query:followers_query followers_jsont
         ~connection:(function
@@ -103,9 +104,7 @@ module Make (Runner : R.RUNNER) = struct
     line "connection, 2 pages"
       (match r with
       | Ok l -> "ok, " ^ String.concat ", " l
-      | Error (`Request e) -> error e
-      | Error (`Graphql l) ->
-          Printf.sprintf "error: %d GraphQL error(s)" (List.length l));
+      | Error f -> Format.asprintf "error: %a" G.Failure.pp f);
     Runner.Io.return (Buffer.contents b)
 end
 
@@ -126,7 +125,7 @@ module Paced (Runner : R.RUNNER) = struct
       let t0 = now () in
       let send i =
         Runner.run client
-          (G.op
+          (G.Document.op
              ~path:(Printf.sprintf "/graphql/data/%s%d-%s" name i id)
              ~query (viewer user_jsont))
       in

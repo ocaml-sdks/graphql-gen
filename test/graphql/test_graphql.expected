@@ -27,7 +27,7 @@ connection:
   request: after=Y3Vyc29yOjI=
   repositories: a, b, c
   request: after=zzz
-  from a bad cursor: HTTP 200, unexpected response: GraphQL errors: bad cursor
+  from a bad cursor: rejected: bad cursor
 failure:
   HTTP 200 with GraphQL errors: rejected
   HTTP 400 with GraphQL errors: rejected

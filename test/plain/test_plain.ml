@@ -45,4 +45,5 @@ let () =
         Jsont.int);
   invalid "an input field" (fun () ->
       Input.make [ Input.field "at" point { x = -1 } ]);
-  invalid "a variable" (fun () -> Graphql_select_openapi.var point { x = -1 })
+  invalid "a variable" (fun () ->
+      Graphql_select_openapi.Document.var point { x = -1 })

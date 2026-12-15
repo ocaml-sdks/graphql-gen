@@ -32,5 +32,5 @@ let to_string : t -> string = function
 let of_error (e : Graphql_select.Response.error) = Option.map of_code (Graphql_select.Response.code e)
 
 (* The kinds of a list of errors (Graphql_select.Error.errors,
-   Graphql_select_openapi.failure_errors), those without a code left out. *)
+   Graphql_select_openapi.Failure.errors), those without a code left out. *)
 let of_errors l = List.filter_map of_error l

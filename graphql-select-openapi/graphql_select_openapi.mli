@@ -9,7 +9,7 @@
     REST ones.
 
     The request is a [POST] to [/graphql], whose body is the document and
-    its variables. The document is written by hand, for {!op}, or printed
+    its variables. The document is written by hand, for {!Document.op}, or printed
     from a typed query of {!Graphql_select}, by {!Query.op} and
     {!Mutation.op}. With a runner [Github] for GitHub's API, this function
     gets the login of the token's owner with Lwt:
@@ -38,72 +38,77 @@
 
 (** {1 Documents written by hand} *)
 
-val op :
-  ?base_url:string ->
-  ?path:string ->
-  ?operation_name:string ->
-  ?variables:(string * Jsont.json) list ->
-  ?idempotent:bool ->
-  ?mutation:bool ->
-  query:string ->
-  'a Jsont.t ->
-  'a Graphql_select.Response.reply Openapi_runtime.op
-(** [op ~query data] is the operation that sends the GraphQL document
-    [query] and decodes the response's [data] with the codec [data].
+(** Requests whose document is a string written by hand, and whose
+    response's [data] decodes with a codec of its own. Typed queries, built
+    with {!Graphql_select}, go through {!Query} and {!Mutation} instead. *)
+module Document : sig
+  val op :
+    ?base_url:string ->
+    ?path:string ->
+    ?operation_name:string ->
+    ?variables:(string * Jsont.json) list ->
+    ?idempotent:bool ->
+    ?mutation:bool ->
+    query:string ->
+    'a Jsont.t ->
+    'a Graphql_select.Response.reply Openapi_runtime.op
+  (** [op ~query data] is the operation that sends the GraphQL document
+      [query] and decodes the response's [data] with the codec [data].
 
-    - [variables] are the values of the document's variables, by name.
-      {!var} encodes one.
-    - [operation_name] names the operation to run, when the document has
-      several.
-    - [path] is the path of the GraphQL endpoint, by default [/graphql],
-      relative to the base URL. GitHub's base URL is
-      [https://api.github.com], so its endpoint is
-      [https://api.github.com/graphql].
-    - [base_url] is the operation's own base URL. A runner's [~base_url],
-      or a client's base URL, overrides it. GitHub Enterprise Server has
-      its REST API under [https://HOST/api/v3] and its GraphQL API at
-      [https://HOST/api/graphql], so use a client with the base URL
-      [https://HOST/api].
-    - [idempotent] says whether the runners may send the request again
-      after a failure that it may have survived, such as a timeout. By
-      default, the request is idempotent unless it is a mutation.
-    - [mutation] says whether the request changes something, for pacing:
-      the runners of an API that paces requests space mutations, but let a
-      query through as any read. {!Query.op} gives an example of such a
-      pacing. By default, the
-      request is a mutation if the document has one, as
-      {!Graphql_select.Request.is_mutation} tells. It is sent with
-      [POST] either way.
+      - [variables] are the values of the document's variables, by name.
+        {!var} encodes one.
+      - [operation_name] names the operation to run, when the document has
+        several.
+      - [path] is the path of the GraphQL endpoint, by default [/graphql],
+        relative to the base URL. GitHub's base URL is
+        [https://api.github.com], so its endpoint is
+        [https://api.github.com/graphql].
+      - [base_url] is the operation's own base URL. A runner's [~base_url],
+        or a client's base URL, overrides it. GitHub Enterprise Server has
+        its REST API under [https://HOST/api/v3] and its GraphQL API at
+        [https://HOST/api/graphql], so use a client with the base URL
+        [https://HOST/api].
+      - [idempotent] says whether the runners may send the request again
+        after a failure that it may have survived, such as a timeout. By
+        default, the request is idempotent unless it is a mutation.
+      - [mutation] says whether the request changes something, for pacing:
+        the runners of an API that paces requests space mutations, but let a
+        query through as any read. {!Query.op} gives an example of such a
+        pacing. By default, the
+        request is a mutation if the document has one, as
+        {!Graphql_select.Request.is_mutation} tells. It is sent with
+        [POST] either way.
 
-    A GraphQL server answers with data, errors or both, and with status
-    200 even when there are errors. When the response has data, the
-    operation gives a reply with the data and the errors, if any: a
-    partial result when there are both. {!data} turns the reply into a
-    result. When the response has errors and no data, the operation
-    fails, as it does with a response that does not decode: the runners
-    report an [Openapi_runner.Unexpected] error with status 200, whose
-    body {!val-errors} decodes. The errors then go through the API's retry
-    rules, so that {!classify} can recognise a rate limit among them. A
-    response with neither data nor errors is not a GraphQL response, and
-    the operation fails with [Openapi_runner.Unexpected]. *)
+      A GraphQL server answers with data, errors or both, and with status
+      200 even when there are errors. When the response has data, the
+      operation gives a reply with the data and the errors, if any: a
+      partial result when there are both. {!data} turns the reply into a
+      result. When the response has errors and no data, the operation
+      fails, as it does with a response that does not decode: the runners
+      report an [Openapi_runner.Unexpected] error with status 200, whose
+      body {!Document.errors} decodes. The errors then go through the API's retry
+      rules, so that {!classify} can recognise a rate limit among them. A
+      response with neither data nor errors is not a GraphQL response, and
+      the operation fails with [Openapi_runner.Unexpected]. *)
 
-val var : 'a Jsont.t -> 'a -> Jsont.json
-(** [var codec v] is the value of a variable, [v] encoded with [codec], for
-    [~variables]. Raises [Invalid_argument] if [codec] cannot encode [v]. *)
+  val var : 'a Jsont.t -> 'a -> Jsont.json
+  (** [var codec v] is the value of a variable, [v] encoded with [codec], for
+      [~variables]. Raises [Invalid_argument] if [codec] cannot encode [v]. *)
 
-val data :
-  'a Graphql_select.Response.reply ->
-  ('a, Graphql_select.Response.error list) result
-(** [data r] is the data of the reply [r] when it has data and no errors,
-    and [Error errors] otherwise. An operation never gives a reply with
-    neither data nor errors. *)
+  val data :
+    'a Graphql_select.Response.reply ->
+    ('a, Graphql_select.Response.error list) result
+  (** [data r] is the data of the reply [r] when it has data and no errors,
+      and [Error errors] otherwise. An operation never gives a reply with
+      neither data nor errors. *)
 
-val errors : Openapi_runner.error -> Graphql_select.Response.error list
-(** [errors e] is the GraphQL errors of a failed operation, when the
-    failure is a response without data. They are read from the body that
-    the runner's error holds: an [Openapi_runner.Unexpected] error, or an
-    [Openapi_runner.Rate_limited] one around it. Other failures have
-    none. *)
+  val errors : Openapi_runner.error -> Graphql_select.Response.error list
+  (** [errors e] is the GraphQL errors of a failed operation, when the
+      failure is a response without data. They are read from the body that
+      the runner's error holds: an [Openapi_runner.Unexpected] error, or an
+      [Openapi_runner.Rate_limited] one around it. Other failures have
+      none. *)
+end
 
 (** {1 Rate limits in a 200 response}
 
@@ -166,34 +171,40 @@ val classify :
 
     {!Graphql_select}'s queries and mutations as operations. *)
 
-type failure =
-  [ Graphql_select.Error.t
-  | `Failed of Openapi_runner.error
-  | `Page_limit of int ]
-(** Why a typed query fails: a failure of {!Graphql_select.Error.t},
-    where a response with GraphQL errors and no data is [`Rejected], or
-    [`Failed] when the request fails otherwise. That is the case when no
-    response comes, when the request hits a rate limit, and when the status
-    is an error and the body has no GraphQL errors. [`Page_limit n] is a
-    connection with more than [n] pages, which [~max_pages:n] refused to
-    drain ({!Make.drain}). *)
+(** Why a typed query fails. *)
+module Failure : sig
+  type t =
+    [ Graphql_select.Error.t
+    | `Failed of Openapi_runner.error
+    | `Page_limit of int ]
+  (** A failure of {!Graphql_select.Error.t}, where a response with
+      GraphQL errors and no data is [`Rejected], or [`Failed] when the
+      request fails otherwise. That is the case when no response comes,
+      when the request hits a rate limit, and when the status is an error
+      and the body has no GraphQL errors. [`Page_limit n] is a connection
+      with more than [n] pages, which [~max_pages:n] refused to drain
+      ({!Make.drain}). *)
 
-val failure : Openapi_runner.error -> failure
-(** [failure e] is the failure for the runner's error [e]: [`Rejected]
-    when [e] is an [Openapi_runner.Unexpected] error whose body has
-    GraphQL errors and whose status is 2xx or 400, and [`Failed e]
-    otherwise, rate limits and authentication errors (401, 403) included.
-    A server error is a failed request even when its body has GraphQL
-    errors: GitHub, for one, answers 502 with errors when a query takes
-    more than 10 seconds. *)
+  val of_error : Openapi_runner.error -> t
+  (** [of_error e] is the failure for the runner's error [e]: [`Rejected]
+      when [e] is an [Openapi_runner.Unexpected] error whose body has
+      GraphQL errors and whose status is 2xx or 400, and [`Failed e]
+      otherwise, rate limits and authentication errors (401, 403)
+      included. A server error is a failed request even when its body has
+      GraphQL errors: GitHub, for one, answers 502 with errors when a
+      query takes more than 10 seconds. *)
 
-val failure_errors : failure -> Graphql_select.Response.error list
-(** [failure_errors f] is the GraphQL errors of the failure [f], if any:
-    those that {!Graphql_select.Error.errors} gives, or for [`Failed e],
-    those that [errors e] gives. *)
+  val errors : t -> Graphql_select.Response.error list
+  (** [errors f] is the GraphQL errors of the failure [f], if any: those
+      that {!Graphql_select.Error.errors} gives, or for [`Failed e], those
+      that [Document.errors e] gives. *)
 
-val pp_failure : Format.formatter -> failure -> unit
-(** Prints a failure. *)
+  val pp : Format.formatter -> t -> unit
+  (** Prints a failure. *)
+end
+
+type failure = Failure.t
+(** {!Failure.t}. *)
 
 (** The operations of queries. *)
 module Query : sig
@@ -208,7 +219,7 @@ module Query : sig
       the variables that {!Graphql_select.Query.request} prints, and
       decodes the response as {!Graphql_select.Query.decode} does.
       [compact] prints the document on one line. The other arguments are
-      those of {!val-op}.
+      those of {!Document.op}.
 
       The operation is idempotent, so the runners send it again after a
       502 or a 504. It is not a mutation, so the runners pace it as a
@@ -259,7 +270,7 @@ val result :
   ('a, failure) result
 (** [result r] turns a runner's result for {!Query.op} or {!Mutation.op}
     into one result. The runner's error becomes a {!type-failure}, as
-    {!val-failure} says. *)
+    {!Failure.of_error} says. *)
 
 (** {1 Fetches in rounds} *)
 
@@ -458,39 +469,54 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
   (** [mutation client m] sends the mutation [m], as {!query} sends a
       query. *)
 
-  val fold_connection :
-    Client.t ->
-    ?operation_name:string ->
-    ?variables:(string * Jsont.json) list ->
-    ?cursor:string ->
-    query:string ->
-    'a Jsont.t ->
-    connection:('a -> 'item list * Graphql_select.Connection.page_info) ->
-    ('acc -> 'item list -> 'acc Runner.Io.t) ->
-    'acc ->
-    ( 'acc,
-      [ `Request of Openapi_runner.error
-      | `Graphql of Graphql_select.Response.error list ] )
-    result
-    Runner.Io.t
-  (** [fold_connection client ~query data ~connection f acc] requests the
-      pages of a connection one after the other, and folds [f] over the
-      nodes of each page, starting from [acc]. [query] is a document
-      written by hand, whose response's data decodes with [data].
-      [connection] finds in the data the page's nodes and its [pageInfo],
-      which {!Graphql_select.Connection.jsont} decodes.
+  (** Connections of documents written by hand. *)
+  module Document : sig
+    val fold_connection :
+      Client.t ->
+      ?operation_name:string ->
+      ?variables:(string * Jsont.json) list ->
+      ?cursor:string ->
+      query:string ->
+      'a Jsont.t ->
+      connection:('a -> 'item list * Graphql_select.Connection.page_info) ->
+      ('acc -> 'item list -> 'acc Runner.Io.t) ->
+      'acc ->
+      ('acc, failure) result Runner.Io.t
+    (** [fold_connection client ~query data ~connection f acc] requests the
+        pages of a connection one after the other, and folds [f] over the
+        nodes of each page, starting from [acc]. [query] is a document
+        written by hand, whose response's data decodes with [data].
+        [connection] finds in the data the page's nodes and its
+        [pageInfo], which {!Graphql_select.Connection.jsont} decodes.
 
-      The document takes the cursor as a variable, named [after] by
-      default, or [cursor]. The first request sends the cursor of
-      [variables], if it has one. Each next request sets the cursor to the
-      previous page's [endCursor], as long as [hasNextPage] is true and the
-      cursor changes.
+        The document takes the cursor as a variable, named [after] by
+        default, or [cursor]. The first request sends the cursor of
+        [variables], if it has one. Each next request sets the cursor to
+        the previous page's [endCursor], as long as [hasNextPage] is true
+        and the cursor changes.
 
-      A page with errors stops the fold with [`Graphql], even if it has
-      data. A failed request stops it with [`Request], and so does a
-      response with errors and no data, or with neither. The other
-      optional arguments are those of {!val-op}. The client's [path]
-      applies. *)
+        A page with errors stops the fold with [`Field ([], errors)], even
+        if it has data: the fold cannot tell which part of the data the
+        errors concern. A failed request stops it with the failure that
+        {!Failure.of_error} gives, which is [`Rejected] for a response with
+        errors and no data. The other optional arguments are those of
+        {!Graphql_select_openapi.Document.op}. The client's [path]
+        applies. *)
+
+    val fold_connection_until :
+      Client.t ->
+      ?operation_name:string ->
+      ?variables:(string * Jsont.json) list ->
+      ?cursor:string ->
+      query:string ->
+      'a Jsont.t ->
+      connection:('a -> 'item list * Graphql_select.Connection.page_info) ->
+      ('acc -> 'item list -> [ `Continue of 'acc | `Stop of 'acc ] Runner.Io.t) ->
+      'acc ->
+      ('acc, failure) result Runner.Io.t
+    (** [fold_connection_until] is {!fold_connection}, but [f] says whether
+        to go on, as for {!Make.fold_pages_until}. *)
+  end
 
   val fold_pages :
     Client.t ->

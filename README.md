@@ -34,7 +34,7 @@ opam install graphql-select-openapi openapi-lwt-curl
 ## Sending a GraphQL request
 
 OpenAPI does not describe GraphQL APIs, such as GitHub's API v4.
-`Graphql_select_openapi.op` turns a GraphQL request into an operation
+`Graphql_select_openapi.Document.op` turns a GraphQL request into an operation
 that openapi-gen's runners can send. It takes a GraphQL document and a jsont
 codec for its `data`:
 
@@ -64,8 +64,8 @@ let viewer =
   |> Jsont.Object.finish
 
 let viewer_login client =
-  Lwt.map Graphql_select_openapi.data
-    (Github.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
+  Lwt.map Graphql_select_openapi.Document.data
+    (Github.run client (Graphql_select_openapi.Document.op ~query:"{ viewer { login } }" viewer))
 ```
 
 `Github_v4` describes the API for the runner: GitHub's base URL, a token
@@ -82,11 +82,11 @@ response. `Github` is the runner, here with Lwt. The package
 A GraphQL server answers with `data` and `errors`, and with status 200
 even when there are errors. When a response has both, `op` returns both,
 as a partial result. A response with errors and no data fails, and
-`Graphql_select_openapi.errors` gives its errors.
+`Graphql_select_openapi.Document.errors` gives its errors.
 
 A **connection** is a GraphQL list that the server returns one page at a
 time. `Graphql_select_openapi.Make (Runner)` follows the pages of a
-connection with `fold_connection`, and those of a typed query with
+connection with `Document.fold_connection`, and those of a typed query with
 `drain`, as the next section shows.
 
 ## Typed queries that match the schema

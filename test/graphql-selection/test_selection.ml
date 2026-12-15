@@ -179,10 +179,10 @@ let show pp title op body =
   match decode op body with
   | Ok v -> Format.printf "  ok: %a@." pp v
   | Error e ->
-      Format.printf "  error: %a@." O.pp_failure e;
+      Format.printf "  error: %a@." O.Failure.pp e;
       let kinds =
         List.map Error_kind.to_string
-          (Error_kind.of_errors (O.failure_errors e))
+          (Error_kind.of_errors (O.Failure.errors e))
       in
       if kinds <> [] then
         Printf.printf "  kinds: %s\n" (String.concat ", " kinds)
@@ -453,7 +453,7 @@ let () =
       Printf.printf "  ok: %s, %s\n"
         (Option.value (Option.join a) ~default:"-")
         (Option.value (Option.join b) ~default:"-")
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* The pages of a typed query, run: a runner answering by the [after]
    variable. *)
@@ -516,7 +516,7 @@ let () =
      Run_pages.fold_pages (Run_pages.Client.make answer) open_issues titles []
    with
   | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   print_endline "== from a cursor";
   (match
      Run_pages.fold_pages
@@ -524,7 +524,7 @@ let () =
        ~after:"Y3Vyc29yOjI=" open_issues titles []
    with
   | Ok l -> Printf.printf "  titles: %s\n" (String.concat ", " l)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   print_endline "== no such repository";
   (match
      Run_pages.fold_pages
@@ -532,7 +532,7 @@ let () =
        open_issues titles []
    with
   | Ok l -> Printf.printf "  %d titles\n" (List.length l)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   print_endline "== a failure on the second page";
   let failing = function
     | Some _ -> {|{"errors":[{"message":"Something went wrong"}]}|}
@@ -542,7 +542,7 @@ let () =
     Run_pages.fold_pages (Run_pages.Client.make failing) open_issues titles []
   with
   | Ok _ -> print_endline "  ok?"
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* fold_pages's example in graphql_select_openapi.mli, compiled. *)
 module _ = struct
@@ -658,19 +658,19 @@ let () =
       ]
   in
   match Run_script.query (Run_script.Client.make client) issues with
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (id, issues)) -> (
       Printf.printf "  repository %s\n" (Id.to_string id);
       match Run_script.drain (Run_script.Client.make client) issues with
-      | Error e -> Format.printf "  error: %a@." O.pp_failure e
+      | Error e -> Format.printf "  error: %a@." O.Failure.pp e
       | Ok l ->
           List.iter
             (fun (n, labels) ->
               match Run_script.drain (Run_script.Client.make client) labels with
               | Ok names ->
                   Printf.printf "  #%d: %s\n" n (String.concat ", " names)
-              | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+              | Error e -> Format.printf "  #%d: error: %a@." n O.Failure.pp e)
             l;
           Printf.printf "  %d answers left\n" (List.length client.answers))
 
@@ -681,7 +681,7 @@ let () =
     Printf.printf "==== %s\n" title;
     let client = Script.client ~quiet:true [ first_issues; answer ] in
     match Run_script.query (Run_script.Client.make client) issues with
-    | Error e -> Format.printf "  error: %a@." O.pp_failure e
+    | Error e -> Format.printf "  error: %a@." O.Failure.pp e
     | Ok None -> print_endline "  no repository"
     | Ok (Some (_, issues)) -> (
         let count acc l =
@@ -692,7 +692,7 @@ let () =
           Run_script.fold_next (Run_script.Client.make client) issues count 0
         with
         | Ok n -> Printf.printf "  ok? %d issues\n" n
-        | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+        | Error e -> Format.printf "  error: %a@." O.Failure.pp e)
   in
   vanished "the parent is null" {|{"data":{"node":null}}|};
   vanished "the parent is null, with an error"
@@ -714,14 +714,14 @@ let () =
       ]
   in
   match Run_script.query (Run_script.Client.make client) names with
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
   | Ok page -> (
       match Run_script.drain (Run_script.Client.make client) page with
       | Ok l ->
           Printf.printf "  %s\n"
             (String.concat ", "
                (List.map (Option.value ~default:"(not a repository)") l))
-      | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+      | Error e -> Format.printf "  error: %a@." O.Failure.pp e)
 
 (* The examples of Graphql_select.Page and of drain, in the interfaces,
    compiled. *)
@@ -845,7 +845,7 @@ let drain_all ?quiet ?batch title answers =
   Printf.printf "==== %s\n" title;
   let client = Script.client ?quiet answers in
   match Run_script.query (Run_script.Client.make client) issues with
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (_, issues)) ->
       let numbers = List.map fst issues.items in
@@ -857,7 +857,7 @@ let drain_all ?quiet ?batch title answers =
       List.iter2
         (fun n -> function
           | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
-          | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+          | Error e -> Format.printf "  #%d: error: %a@." n O.Failure.pp e)
         numbers results;
       Printf.printf "  %d answers left\n" (List.length client.answers)
 
@@ -906,7 +906,7 @@ let lookup ?quiet ?chunk title ids answers =
       | Ok (Some t) -> Printf.printf "  %s: %s\n" (Id.to_string id) t
       | Ok None -> Printf.printf "  %s: none\n" (Id.to_string id)
       | Error e ->
-          Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
+          Format.printf "  %s: error: %a@." (Id.to_string id) O.Failure.pp e)
     ids
     (Run_script.lookup
        (Run_script.Client.make ?ids:chunk client)
@@ -992,13 +992,13 @@ let () =
       ]
   in
   match Run_script.query (Run_script.Client.make client) names with
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
   | Ok page -> (
       match Run_script.drain (Run_script.Client.make client) page with
       | Ok l ->
           Printf.printf "  %s\n"
             (String.concat ", " (List.map (Option.value ~default:"-") l))
-      | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+      | Error e -> Format.printf "  error: %a@." O.Failure.pp e)
 
 let () =
   print_endline
@@ -1021,11 +1021,11 @@ let () =
       (Run_script.Client.make client)
       (in_context ~country:"FR" issues)
   with
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
   | Ok None -> print_endline "  no repository"
   | Ok (Some (_, issues)) -> (
       match Run_script.drain (Run_script.Client.make client) issues with
-      | Error e -> Format.printf "  error: %a@." O.pp_failure e
+      | Error e -> Format.printf "  error: %a@." O.Failure.pp e
       | Ok l ->
           let labels =
             Run_script.drain_all
@@ -1036,7 +1036,7 @@ let () =
             (fun (n, _) -> function
               | Ok names ->
                   Printf.printf "  #%d: %s\n" n (String.concat ", " names)
-              | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+              | Error e -> Format.printf "  #%d: error: %a@." n O.Failure.pp e)
             l labels;
           Printf.printf "  %d answers left\n" (List.length client.answers))
 
@@ -1093,7 +1093,7 @@ let () =
       | Ok names ->
           Printf.printf "  %s\n"
             (String.concat ", " (List.map (Option.value ~default:"-") names))
-      | Error e -> Format.printf "  error: %a@." O.pp_failure e)
+      | Error e -> Format.printf "  error: %a@." O.Failure.pp e)
     results;
   match
     S.Query.prepare_batch
@@ -1158,7 +1158,7 @@ let () =
         (Option.value again ~default:"-")
         login
         (List.length client.answers)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* Failures: an ID that names nothing fails the computation, unless catch
    makes it a value; a fetch's failure does not stop its round. *)
@@ -1178,7 +1178,7 @@ let () =
              (function
                | Ok (Some t) -> t | Ok None -> "none" | Error _ -> "error")
              l)
-    | Error e -> Format.asprintf "error: %a" O.pp_failure e
+    | Error e -> Format.asprintf "error: %a" O.Failure.pp e
   in
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  without catch: %s\n"
@@ -1188,7 +1188,7 @@ let () =
          O.Fetch.(map_p (fun id -> fetch_node titles id) ids)
      with
     | Ok l -> String.concat ", " (List.map (Option.value ~default:"none") l)
-    | Error e -> Format.asprintf "error: %a" O.pp_failure e);
+    | Error e -> Format.asprintf "error: %a" O.Failure.pp e);
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  with catch: %s\n"
     (show
@@ -1223,11 +1223,11 @@ let () =
   | Ok (login, name) ->
       let show f = function
         | Ok v -> f v
-        | Error e -> Format.asprintf "error: %a" O.pp_failure e
+        | Error e -> Format.asprintf "error: %a" O.Failure.pp e
       in
       Printf.printf "  viewer: %s\n  repository: %s\n" (show Fun.id login)
         (show (Option.value ~default:"-") name)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* Directives of the operation: a fetch in a country's context and one
    without go in two requests of the same round. *)
@@ -1249,7 +1249,7 @@ let () =
         return (a, b))
   with
   | Ok (a, b) -> Printf.printf "  %s, %s\n" a (Option.value b ~default:"-")
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* Lookups of other selections: two nodes fields, under their own keys. *)
 let () =
@@ -1271,7 +1271,7 @@ let () =
       Printf.printf "  %s, #%d\n"
         (Option.value t ~default:"-")
         (Option.value n ~default:0)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* map_p over computations of two steps each: two rounds, two requests,
    not two for each element. *)
@@ -1303,7 +1303,7 @@ let () =
   | Ok l ->
       Printf.printf "  %s\n"
         (String.concat ", " (List.map (Option.value ~default:"-") l))
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   Printf.printf "  %d answers left\n" (List.length client.answers);
   (* A lone fetch: the document of Query.request. *)
   let q = Query.viewer User.login in
@@ -1341,13 +1341,13 @@ let () =
               (fun (n, labels) -> map (fun l -> (n, l)) (catch (drain labels)))
               issues.items)
   with
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
   | Ok l ->
       List.iter
         (fun (n, r) ->
           match r with
           | Ok names -> Printf.printf "  #%d: %s\n" n (String.concat ", " names)
-          | Error e -> Format.printf "  #%d: error: %a@." n O.pp_failure e)
+          | Error e -> Format.printf "  #%d: error: %a@." n O.Failure.pp e)
         l;
       Printf.printf "  %d answers left\n" (List.length client.answers)
 
@@ -1368,9 +1368,9 @@ let fetch_lookups ?ids title id_list answers =
           | Ok (Some t) -> Printf.printf "  %s: %s\n" (Id.to_string id) t
           | Ok None -> Printf.printf "  %s: none\n" (Id.to_string id)
           | Error e ->
-              Format.printf "  %s: error: %a@." (Id.to_string id) O.pp_failure e)
+              Format.printf "  %s: error: %a@." (Id.to_string id) O.Failure.pp e)
         id_list l
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   Printf.printf "  %d answers left\n" (List.length client.answers)
 
 let () =
@@ -1557,7 +1557,7 @@ let () =
         (Option.value d ~default:"-")
         (List.length (Option.value e ~default:[]))
         (List.length client.answers)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e
 
 (* Lookups by cost: a rule that counts a lookup's IDs, with a limit of 2,
    halves a chunk of three. *)
@@ -1585,7 +1585,7 @@ let () =
   | Ok l ->
       Printf.printf "  fetch: %s\n"
         (String.concat ", " (List.map (Option.value ~default:"-") l))
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   let client = Script.client ~quiet:true (answers ()) in
   Printf.printf "  lookup: %s\n"
     (String.concat ", "
@@ -1615,7 +1615,7 @@ let () =
       Printf.printf "  fetch: %s; %d answers left\n"
         (String.concat ", " (List.map (Option.value ~default:"-") l))
         (List.length client.answers)
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   let client = Script.client ~quiet:true [ answer ] in
   let l =
     Run_script.lookup (Run_script.Client.make ~cost:rule client) titles ids
@@ -1743,7 +1743,7 @@ let () =
       Printf.printf "  titles: %s; decodes: %d\n"
         (String.concat ", " (List.map (Option.value ~default:"-") l))
         !decodes
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   print_endline "==== HTTP 401 does not split a batch";
   let module Auth_fail = struct
     module Io = Fake.Io
@@ -1771,7 +1771,7 @@ let () =
   | Ok (Error (`Failed _), Error (`Failed _), Error (`Failed _)) ->
       Printf.printf "  calls: %d (all `Failed)\n" c.calls
   | Ok _ -> Printf.printf "  unexpected ok (calls %d)\n" c.calls
-  | Error e -> Format.printf "  error: %a (calls %d)@." O.pp_failure e c.calls);
+  | Error e -> Format.printf "  error: %a (calls %d)@." O.Failure.pp e c.calls);
   print_endline "==== Cost edge cases";
   let linear_with_page_info =
     obj "user"
@@ -1844,7 +1844,7 @@ let () =
     | Ok (login, stars) ->
         Printf.printf "  %s: %s, %s\n" name login
           (match stars with Some n -> string_of_int n | None -> "-")
-    | Error e -> Format.printf "  %s: error: %a@." name O.pp_failure e
+    | Error e -> Format.printf "  %s: error: %a@." name O.Failure.pp e
   in
   let client =
     Script.client ~quiet:true (answer "first" 1 @ answer "second" 2)
@@ -1880,7 +1880,7 @@ let () =
     Run_script.fetch (Run_script.Client.make client) (O.Fetch.both login login)
   with
   | Ok (a, b) -> Printf.printf "  both login login: %s, %s\n" a b
-  | Error e -> Format.printf "  both login login: error: %a@." O.pp_failure e
+  | Error e -> Format.printf "  both login login: error: %a@." O.Failure.pp e
 
 (* Stopping early: fold_pages_until and fold_next_until ask for no page
    after a `Stop; max_pages fails a drain with `Page_limit rather than
@@ -1922,7 +1922,7 @@ let () =
       Printf.printf "  fold_pages_until: %s; pages asked: %s\n"
         (Option.value t ~default:"none")
         (String.concat ", " (List.rev !asked))
-  | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+  | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   let search =
     Query.search_paged ~first:2 ~query:"language:ocaml" ~type_:`REPOSITORY
       (Search_result_item.on_repository Repository.name)
@@ -1939,7 +1939,7 @@ let () =
     let script = Script.client ~quiet:true (answers ()) in
     let client = Run_script.Client.make script in
     match Run_script.query client search with
-    | Error e -> Format.printf "  error: %a@." O.pp_failure e
+    | Error e -> Format.printf "  error: %a@." O.Failure.pp e
     | Ok page ->
         f client page;
         Printf.printf "    %d answers left\n" (List.length script.answers)
@@ -1953,7 +1953,7 @@ let () =
           []
       with
       | Ok l -> Printf.printf "  fold_next_until, two names: %s\n" (names l)
-      | Error e -> Format.printf "  error: %a@." O.pp_failure e);
+      | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
   List.iter
     (fun max_pages ->
       with_first_page (fun client page ->
@@ -1962,11 +1962,11 @@ let () =
               Printf.printf "  drain ~max_pages:%d: %s\n" max_pages (names l)
           | Error e ->
               Format.printf "  drain ~max_pages:%d: error: %a@." max_pages
-                O.pp_failure e))
+                O.Failure.pp e))
     [ 1; 2; 3 ];
   with_first_page (fun client page ->
       match Run_script.drain_all client ~max_pages:2 [ page ] with
       | [ Ok l ] -> Printf.printf "  drain_all ~max_pages:2: %s\n" (names l)
       | [ Error e ] ->
-          Format.printf "  drain_all ~max_pages:2: error: %a@." O.pp_failure e
+          Format.printf "  drain_all ~max_pages:2: error: %a@." O.Failure.pp e
       | _ -> print_endline "  drain_all: not one result")

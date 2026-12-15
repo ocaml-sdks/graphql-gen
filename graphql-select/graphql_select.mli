@@ -141,7 +141,7 @@ module Response : sig
   val errors_jsont : error list Jsont.t
   (** Decodes the [errors] member of a response and ignores the other
       members. A response without [errors], or with [null], has none.
-      [Graphql_select_openapi.errors] uses it on the body of a response
+      [Graphql_select_openapi.Document.errors] uses it on the body of a response
       that a runner rejected. *)
 
   val reply_jsont : 'a Jsont.t -> 'a reply Jsont.t
@@ -212,7 +212,7 @@ module Error : sig
   (** Why a response does not give a selection's value. It is a
       polymorphic variant, so that what sends documents can add failures
       of its own, such as no response or an error status, and keep one
-      flat type: [Graphql_select_openapi.failure] adds [`Failed]. *)
+      flat type: [Graphql_select_openapi.Failure.t] adds [`Failed]. *)
 
   val errors : t -> Response.error list
   (** [errors e] is the GraphQL errors of the failure [e]: those of
@@ -635,7 +635,7 @@ module Request : sig
       a mutation. Fragment definitions before or between operations are
       skipped. A document that cannot be read, such as one with unbalanced
       braces, counts as a mutation, the safe answer: a mutation is not sent
-      again after a failure. [Graphql_select_openapi.op] uses it to tell
+      again after a failure. [Graphql_select_openapi.Document.op] uses it to tell
       whether a request may be sent again. *)
 end
 

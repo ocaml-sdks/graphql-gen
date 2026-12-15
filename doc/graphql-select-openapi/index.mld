@@ -39,8 +39,8 @@ This code gets the login of the owner of the client's token, with Lwt:
     |> Jsont.Object.finish
 
   let viewer_login client =
-    Lwt.map Graphql_select_openapi.data
-      (Github.run client (Graphql_select_openapi.op ~query:"{ viewer { login } }" viewer))
+    Lwt.map Graphql_select_openapi.Document.data
+      (Github.run client (Graphql_select_openapi.Document.op ~query:"{ viewer { login } }" viewer))
 ]}
 [Github_v4] describes GitHub's API for the runner. It gives the base
 URL, and the token that a client made by [Github.Client.from_env ()]
@@ -56,7 +56,7 @@ response has errors and no data, the promise fails with the exception
 
 {1 Where to start}
 
-- {!Graphql_select_openapi.op}: the operation for a document written by
+- {!Graphql_select_openapi.Document.op}: the operation for a document written by
   hand.
 - {!Graphql_select_openapi.Query.op} and
   {!Graphql_select_openapi.Mutation.op}: the operations for typed queries

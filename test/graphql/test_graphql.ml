@@ -30,11 +30,11 @@ let query =
 let () =
   print_endline "request:";
   let op =
-    G.op ~query
+    G.Document.op ~query
       ~variables:
         [
           ("owner", Jsont.Json.string "ocaml");
-          ("name", G.var Jsont.string "dune");
+          ("name", G.Document.var Jsont.string "dune");
         ]
       data_jsont
   in
@@ -43,7 +43,7 @@ let () =
     (op.idempotent = Some true)
     (op.mutation = Some true) (Option.get r.body);
   let m =
-    G.op
+    G.Document.op
       ~query:
         "  # a comment\n\
         \ mutation { addStar(input: {starrableId: \"x\"}) { clientMutationId } \
@@ -52,13 +52,13 @@ let () =
   in
   Printf.printf "  mutation: idempotent=%b mutation=%b\n"
     (m.idempotent = Some true) (m.mutation = Some true);
-  let forced = G.op ~mutation:true ~query Jsont.json in
+  let forced = G.Document.op ~mutation:true ~query Jsont.json in
   Printf.printf "  query with ~mutation:true: idempotent=%b mutation=%b\n"
     (forced.idempotent = Some true)
     (forced.mutation = Some true)
 
 let show name body =
-  let op = G.op ~query data_jsont in
+  let op = G.Document.op ~query data_jsont in
   match R.of_http op ~status:200 body with
   | Ok { data; errors } ->
       Printf.printf "  %s: data %s, %d error(s)%s\n" name
@@ -85,7 +85,7 @@ let show name body =
             (match e.extensions with
             | Some j -> Result.get_ok (Jsont_bytesrw.encode_string Jsont.json j)
             | None -> "-"))
-        (G.errors e)
+        (G.Document.errors e)
 
 let () =
   print_endline "replies:";
@@ -106,7 +106,7 @@ let () =
   in
   let now = 1_700_000_000. in
   let case name ~status ~headers body =
-    let op = G.op ~query data_jsont in
+    let op = G.Document.op ~query data_jsont in
     match R.Retry.decode ~rules ~now ~headers op ~status body with
     | `Ok _ -> Printf.printf "  %s: ok\n" name
     | `Error (e, v) ->
@@ -165,7 +165,8 @@ let () =
   in
   let case name body =
     match
-      R.Retry.decode ~rules ~now ~headers:[] (G.op ~query data_jsont)
+      R.Retry.decode ~rules ~now ~headers:[]
+        (G.Document.op ~query data_jsont)
         ~status:200 body
     with
     | `Error (_, R.Retry.Rate_limit _) ->
@@ -242,26 +243,22 @@ let () =
      nodes { name } pageInfo { hasNextPage endCursor } } } }"
   in
   (match
-     F.fold_connection (F.Client.make pages) ~query:q viewer_jsont
+     F.Document.fold_connection (F.Client.make pages) ~query:q viewer_jsont
        ~connection:Fun.id
        (fun acc l -> acc @ List.map (fun r -> r.name) l)
        []
    with
   | Ok names -> Printf.printf "  repositories: %s\n" (String.concat ", " names)
-  | Error (`Request e) -> Format.printf "  error %a@." R.pp_error e
-  | Error (`Graphql l) ->
-      Printf.printf "  %d GraphQL error(s)\n" (List.length l));
+  | Error e -> Format.printf "  error %a@." G.Failure.pp e);
   match
-    F.fold_connection (F.Client.make pages)
+    F.Document.fold_connection (F.Client.make pages)
       ~variables:[ ("after", Jsont.Json.string "zzz") ]
       ~query:q viewer_jsont ~connection:Fun.id
       (fun acc l -> acc @ l)
       []
   with
   | Ok _ -> print_endline "  ok?"
-  | Error (`Request e) -> Format.printf "  from a bad cursor: %a@." R.pp_error e
-  | Error (`Graphql l) ->
-      Printf.printf "  %d GraphQL error(s)\n" (List.length l)
+  | Error e -> Format.printf "  from a bad cursor: %a@." G.Failure.pp e
 
 (* A typed query's failure: GraphQL errors in a server error's body do not
    make it a rejection. *)
@@ -272,7 +269,7 @@ let () =
     (fun status ->
       let e = Openapi_runner.Unexpected { status; reason = "r"; body } in
       Format.printf "  HTTP %d with GraphQL errors: %s@." status
-        (match Graphql_select_openapi.failure e with
+        (match Graphql_select_openapi.Failure.of_error e with
         | `Rejected _ -> "rejected"
         | `Failed _ -> "failed request"
         | _ -> "other"))

@@ -81,7 +81,7 @@ Non-goals:
 
 The core, `graphql-select`, has no side effects and no I/O dependency.
 Each layer depends only on the ones beneath it. Beneath them all is the
-transport, which exists: `Graphql_select_openapi.op` turns a document,
+transport, which exists: `Graphql_select_openapi.Document.op` turns a document,
 its variables and a decoder for `data` into an ordinary
 `Openapi_runtime` operation, which any runner sends. The transport
 decodes `data` together with `errors`, with their paths and locations.
@@ -89,7 +89,7 @@ decodes `data` together with `errors`, with their paths and locations.
 reports in a 200 response: an error of type `RATE_LIMITED`, or errors
 with the header `x-ratelimit-remaining: 0`. It also knows Linear's and
 Shopify's codes. `Graphql_select_openapi.Make` follows a connection's
-pages by cursor: with `fold_connection` for documents written by hand,
+pages by cursor: with `Document.fold_connection` for documents written by hand,
 with `fold_pages` for typed queries, and with `drain` for the pages that
 the `_paged` variants give.
 
@@ -342,8 +342,8 @@ queries with `and+` gives one query, and so one request.
   `` `Not_found `` and `` `Rate_limited `` with `` `Unknown `` for the
   rest, is the generated SDK's job, not the core's. `Error.t` is a
   polymorphic variant, `` `Rejected ``, `` `Field ``, `` `Null `` or
-  `` `Decode ``, that transports extend: `Graphql_select_openapi.failure`
-  adds `` `Failed ``.
+  `` `Decode ``, that transports extend: `Graphql_select_openapi.Failure.t`
+  adds `` `Failed `` and `` `Page_limit ``.
 
 ## The executor: one request per round
 
@@ -464,12 +464,14 @@ style, unless `catch` makes it a value.
 
 ### Pagination
 
-`Graphql_select_openapi.Make` has `fold_connection`, which follows one
+`Graphql_select_openapi.Make` has `Document.fold_connection`, which follows one
 connection of a document written by hand, and `fold_pages`, which
 follows one connection of a typed query: the user writes a function from
 a cursor to the query of a page. Both send the whole query again with
 each new cursor, so that the other fields it selects are fetched again
-with each page.
+with each page. Their `_until` variants, such as `fold_pages_until`, stop
+when the folded function returns `` `Stop ``, and ask for no more
+pages.
 
 A connection selected through a `_paged` variant decodes to a page that
 carries the query of the next one instead:
