@@ -15,7 +15,9 @@ First release. These packages were part of
   query is built, so that js_of_ocaml and wasm_of_ocaml leave out the
   fields a program does not use. It depends only on jsont and ptime. Its
   error messages are plain text, without the ANSI escapes that jsont adds
-  in a terminal.
+  in a terminal. The codecs that graphql-gen generates are built when
+  first used: a decode or an encode that meets one that another domain
+  or thread is building runs again once that build is over.
 - `graphql-select`'s `Filter` and `Order`, and with graphql-gen's
   `cloudflare` profile, filters and orders as columns: a dataset's
   filter has a value for each column, typed with its comparisons, rather

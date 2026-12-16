@@ -34,7 +34,9 @@ let reply_jsont ?on_extensions data =
 (* Documents written by hand. *)
 module Document = struct
   let var codec v =
-    match Jsont.Json.encode' codec v with
+    match
+      Openapi_runtime.Tagged.protect (fun () -> Jsont.Json.encode' codec v)
+    with
     | Ok j -> j
     | Error e ->
         invalid_arg

@@ -4,5 +4,14 @@
 ; DateTime, Date).
 (test
  (name test_select)
+ (modules test_select)
  (package graphql-select)
  (libraries graphql-select jsont jsont.bytesrw ptime))
+
+; Codecs built at first use, decoded from two domains at once: OCaml 5.
+(test
+ (name test_first_use)
+ (modules test_first_use)
+ (package graphql-select)
+ (enabled_if (>= %{ocaml_version} 5.0))
+ (libraries graphql-select jsont jsont.bytesrw))

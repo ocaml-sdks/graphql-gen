@@ -193,6 +193,21 @@ let json_error ((context, _, kind) : Jsont.Error.t) =
   in
   if path = "" then msg else Printf.sprintf "%s (at %s)" msg path
 
+(* graphql-gen's codecs are built when first used: a [Jsont.rec'] of a
+   lazy value. When another domain or thread is building the same codec,
+   [Lazy.force] raises [Lazy.Undefined]. Decoding and encoding have no
+   effects, so [f] runs again until that build is over. A codec whose build
+   needs itself raises [Lazy.Undefined] however long it waits: after a
+   second of processor time, the exception goes up. As openapi-runtime's
+   Tagged.protect. *)
+let first_use f =
+  let rec again since =
+    match f () with
+    | v -> v
+    | exception Lazy.Undefined when Sys.time () -. since < 1. -> again since
+  in
+  match f () with v -> v | exception Lazy.Undefined -> again (Sys.time ())
+
 (* The AST. *)
 
 (* A field's argument as the program gives it ([None] leaves it out), and
@@ -468,7 +483,7 @@ module Field = struct
     let value =
       Option.map
         (fun v ->
-          match Jsont.Json.encode' codec v with
+          match first_use (fun () -> Jsont.Json.encode' codec v) with
           | Ok j -> j
           | Error e ->
               invalid_arg (Printf.sprintf "argument %s: %s" name (json_error e)))
@@ -505,7 +520,7 @@ module Field = struct
 
   let scalar ?args name tname ty codec =
     field ?args name tname ty None (fun _ _ rp j ->
-        match Jsont.Json.decode' codec j with
+        match first_use (fun () -> Jsont.Json.decode' codec j) with
         | Ok v -> v
         | Error e -> Selection.fail rp (json_error e))
 
@@ -785,7 +800,7 @@ module Input = struct
   type field = (string * Jsont.json) option
 
   let field name codec v =
-    match Jsont.Json.encode' codec v with
+    match first_use (fun () -> Jsont.Json.encode' codec v) with
     | Ok j -> Some (name, j)
     | Error e ->
         invalid_arg (Printf.sprintf "input field %s: %s" name (json_error e))
