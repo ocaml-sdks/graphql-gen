@@ -21,11 +21,13 @@ those who work on this repository.
 
 ## Installing
 
-The packages are not released yet. Pin them from this repository and
-from openapi-gen:
+The packages are not released yet. Pin them from this repository, from
+openapi-gen, and from navette, whose `navette-kit` openapi-gen's runtime
+uses:
 
 <!-- $MDX skip -->
 ```sh
+opam pin add -n navette-kit.0.1 git+https://github.com/ocaml-sdks/navette.git
 opam pin add -n git+https://github.com/ocaml-sdks/openapi-gen.git
 opam pin add -n git+https://github.com/ocaml-sdks/graphql-gen.git
 opam install graphql-select-openapi openapi-lwt-curl

@@ -37,4 +37,4 @@
 (executable
  (name native_async)
  (modules native_async)
- (libraries graphql_cases openapi-runtime openapi-runtime.runner openapi-async async_kernel async_unix))
+ (libraries openapi-async-curl graphql_cases openapi-runtime openapi-runtime.runner openapi-async async_kernel async_unix))
