@@ -19,10 +19,12 @@ module CP = Cases.Paced (MP.Runner)
 
 let () =
   Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
   Random.self_init ();
   let id = Printf.sprintf "%08x" (Random.bits ()) in
   let conn =
-    Openapi_eio.make ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) ()
+    Openapi_eio.make ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env)
+      ()
   in
   let base_url = Sys.argv.(1) in
   print_string

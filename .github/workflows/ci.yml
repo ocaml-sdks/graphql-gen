@@ -10,13 +10,14 @@ on:
 # one by one (that commit may still have packages of the same names as
 # these). Bump it together with the code that needs it.
 env:
-  OPENAPI_GEN: git+https://github.com/ocaml-sdks/openapi-gen.git#951d0c0a4acb628be089f53a879d8fe93b10cf80
+  OPENAPI_GEN: git+https://github.com/ocaml-sdks/openapi-gen.git#6500e74e1eb2d4e3d7faf2043a581631e4a426bb
   OPENAPI_GEN_PACKAGES: >-
-    openapi-runtime openapi-gen openapi-lwt openapi-lwt-curl openapi-lwt-cohttp openapi-lwt-js
-    openapi-eio openapi-async openapi-async-curl
-  # navette-kit, which openapi-runtime depends on, is not on opam either:
-  # pinned at a commit, as the version 0.1 that it asks for.
-  NAVETTE_KIT: git+https://github.com/ocaml-sdks/navette.git#8d679b129b5ed3a31637a7dc789bb6cb89d4b86b
+    openapi-runtime openapi-gen openapi-lwt openapi-lwt-cohttp openapi-lwt-js
+    openapi-navette openapi-eio openapi-async
+  # navette's packages, which openapi-gen's runtime and runners depend on,
+  # are not on opam either: pinned at a commit, as the version 0.1 that
+  # they ask for.
+  NAVETTE_KIT: git+https://github.com/ocaml-sdks/navette.git#cfa5d2721f63fee231a308793e2e1016c93c007a
 
 jobs:
   native:
@@ -26,9 +27,11 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "5.4"
-      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       - run: for p in $OPENAPI_GEN_PACKAGES; do opam pin add -n --yes "$p" "$OPENAPI_GEN"; done
-      - run: opam pin add -n --yes navette-kit.0.1 "$NAVETTE_KIT"
+      - run: |
+          for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
+            opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
+          done
       - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam ./graphql-gen.opam
       # The opam files (generated from dune-project) as opam-repository
       # checks them.
@@ -40,8 +43,8 @@ jobs:
       # graphql-select alone (jsont and ptime), with its test.
       - run: opam exec -- dune build -p graphql-select @install @test/graphql-select/runtest
       # README.md's examples, checked by mdx in the dev profile (they use
-      # openapi-lwt and libcurl; no request is sent).
-      - run: opam install mdx openapi-lwt openapi-lwt-curl
+      # openapi-lwt; no request is sent).
+      - run: opam install mdx openapi-lwt
       - run: opam exec -- dune test
       # The API documentation, with no odoc warning.
       - run: opam install odoc
@@ -55,7 +58,7 @@ jobs:
         with:
           path: _build/default/_doc/_html
       # GraphQL against a fake server, with every native runner.
-      - run: opam install openapi-lwt-cohttp openapi-eio openapi-async openapi-async-curl eio_main
+      - run: opam install openapi-lwt-cohttp openapi-eio openapi-async eio_main
       - run: >
           opam exec -- dune build ./checks/graphql/native.exe ./checks/graphql/native_cohttp.exe
           ./checks/graphql/native_eio.exe ./checks/graphql/native_async.exe
@@ -70,7 +73,10 @@ jobs:
         with:
           ocaml-compiler: "5.4"
       - run: for p in $OPENAPI_GEN_PACKAGES; do opam pin add -n --yes "$p" "$OPENAPI_GEN"; done
-      - run: opam pin add -n --yes navette-kit.0.1 "$NAVETTE_KIT"
+      - run: |
+          for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
+            opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
+          done
       - run: opam install --deps-only ./graphql-select.opam ./graphql-select-openapi.opam
       - run: opam install openapi-lwt openapi-lwt-js
       - run: opam exec -- dune build -p graphql-select,graphql-select-openapi @install
@@ -86,12 +92,14 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "4.14"
-      - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       - run: for p in $OPENAPI_GEN_PACKAGES; do opam pin add -n --yes "$p" "$OPENAPI_GEN"; done
-      - run: opam pin add -n --yes navette-kit.0.1 "$NAVETTE_KIT"
+      - run: |
+          for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
+            opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
+          done
       - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam
       - run: opam exec -- dune build -p graphql-select,graphql-select-openapi @install @runtest
-      - run: opam install openapi-lwt openapi-lwt-curl openapi-lwt-cohttp openapi-lwt-js
+      - run: opam install openapi-lwt openapi-lwt-cohttp openapi-lwt-js
       - run: >
           opam exec -- dune build ./checks/graphql/native.exe ./checks/graphql/native_cohttp.exe
           ./checks/graphql/node.bc.js
@@ -111,7 +119,10 @@ jobs:
         with:
           ocaml-compiler: "4.14"
       - run: for p in $OPENAPI_GEN_PACKAGES; do opam pin add -n --yes "$p" "$OPENAPI_GEN"; done
-      - run: opam pin add -n --yes navette-kit.0.1 "$NAVETTE_KIT"
+      - run: |
+          for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
+            opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
+          done
       - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam
       # What the solver chose, to compare with the opam files' bounds.
       - run: opam list --installed --columns=name,version
@@ -132,7 +143,10 @@ jobs:
         with:
           ocaml-compiler: "5.4"
       - run: for p in $OPENAPI_GEN_PACKAGES; do opam pin add -n --yes "$p" "$OPENAPI_GEN"; done
-      - run: opam pin add -n --yes navette-kit.0.1 "$NAVETTE_KIT"
+      - run: |
+          for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
+            opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
+          done
       - run: opam pin add -n --yes --kind=path .
       - run: opam install --yes ${{ matrix.package }}
       - run: opam reinstall --yes --with-test ${{ matrix.package }}

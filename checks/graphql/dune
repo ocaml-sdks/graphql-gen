@@ -11,7 +11,7 @@
 (executable
  (name native)
  (modules native)
- (libraries graphql_cases openapi-lwt openapi-lwt-curl lwt.unix))
+ (libraries graphql_cases openapi-lwt lwt.unix))
 
 (rule (copy native.ml native_cohttp.ml))
 
@@ -37,4 +37,4 @@
 (executable
  (name native_async)
  (modules native_async)
- (libraries openapi-async-curl graphql_cases openapi-runtime openapi-runtime.runner openapi-async async_kernel async_unix))
+ (libraries graphql_cases openapi-runtime openapi-runtime.runner openapi-async async_kernel async_unix))

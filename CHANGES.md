@@ -89,3 +89,7 @@ First release. These packages were part of
     send it, or from its body, as Shopify does. The client's
     `on_budget` gets Shopify's for each response, throttled ones
     included.
+- With openapi-gen's runners, the requests go through httpc
+  (ocaml-sdks/navette), their default: a native program needs no backend
+  of its own. With Eio, `Openapi_eio.make` takes a switch, which holds
+  the connections.

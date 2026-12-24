@@ -22,15 +22,16 @@ those who work on this repository.
 ## Installing
 
 The packages are not released yet. Pin them from this repository, from
-openapi-gen, and from navette, whose `navette-kit` openapi-gen's runtime
-uses:
+openapi-gen, and from navette, whose httpc sends openapi-gen's requests:
 
 <!-- $MDX skip -->
 ```sh
-opam pin add -n navette-kit.0.1 git+https://github.com/ocaml-sdks/navette.git
+for p in navette-kit navette-wire httpc httpd navette-lwt navette-eio navette-async; do
+  opam pin add -n $p.0.1 git+https://github.com/ocaml-sdks/navette.git
+done
 opam pin add -n git+https://github.com/ocaml-sdks/openapi-gen.git
 opam pin add -n git+https://github.com/ocaml-sdks/graphql-gen.git
-opam install graphql-select-openapi openapi-lwt-curl
+opam install graphql-select-openapi openapi-lwt
 ```
 
 ## Sending a GraphQL request
@@ -78,8 +79,8 @@ four requests at once, and sends mutations one at a time, a second
 apart. A GraphQL query does not count as a mutation, even though it is
 sent with `POST`. `Graphql_select_openapi.classify` extends GitHub's
 retry rules to the rate limits that GraphQL servers report in a 200
-response. `Github` is the runner, here with Lwt. The package
-`openapi-lwt-curl` sends its requests with libcurl.
+response. `Github` is the runner, here with Lwt, which sends its
+requests with httpc.
 
 A GraphQL server answers with `data` and `errors`, and with status 200
 even when there are errors. When a response has both, `op` returns both,
