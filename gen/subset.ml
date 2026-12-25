@@ -28,17 +28,22 @@ let rec named = function Named n -> n | Non_null t | List t -> named t
 let apply (keep : t) (schema : schema) =
   let types = Hashtbl.create 1024 in
   List.iter (fun (t : full_type) -> Hashtbl.replace types t.name t) schema.types;
-  (* The fields a type keeps: those listed, or all of them. *)
+  (* The fields a type keeps: those listed across all of its entries, or all
+     of them when none are listed. *)
   let kept (t : full_type) =
-    match List.assoc_opt t.name keep with
-    | None | Some [] -> t.fields
-    | Some names ->
+    match
+      List.filter_map (fun (n, fs) -> if n = t.name then Some fs else None) keep
+    with
+    | [] -> t.fields
+    | entries ->
+        let names = List.concat entries in
         List.iter
           (fun n ->
             if not (List.exists (fun (f : field) -> f.name = n) t.fields) then
               failwith (Printf.sprintf "keep: %s has no field %s" t.name n))
           names;
-        List.filter (fun (f : field) -> List.mem f.name names) t.fields
+        if List.exists (( = ) []) entries then t.fields
+        else List.filter (fun (f : field) -> List.mem f.name names) t.fields
   in
   let seen = Hashtbl.create 1024 in
   let rec visit n =

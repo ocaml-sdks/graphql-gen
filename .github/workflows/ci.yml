@@ -97,8 +97,8 @@ jobs:
           for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
             opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
           done
-      - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam
-      - run: opam exec -- dune build -p graphql-select,graphql-select-openapi @install @runtest
+      - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam ./graphql-gen.opam
+      - run: opam exec -- dune build -p graphql-select,graphql-select-openapi,graphql-gen @install @runtest
       - run: opam install openapi-lwt openapi-lwt-cohttp openapi-lwt-js
       - run: >
           opam exec -- dune build ./checks/graphql/native.exe ./checks/graphql/native_cohttp.exe
@@ -123,10 +123,10 @@ jobs:
           for p in navette-kit navette-wire httpc httpd navette-eio navette-lwt navette-async; do
             opam pin add -n --yes "$p.0.1" "$NAVETTE_KIT"
           done
-      - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam
+      - run: opam install --deps-only --with-test ./graphql-select.opam ./graphql-select-openapi.opam ./graphql-gen.opam
       # What the solver chose, to compare with the opam files' bounds.
       - run: opam list --installed --columns=name,version
-      - run: opam exec -- dune build -p graphql-select,graphql-select-openapi @install @runtest
+      - run: opam exec -- dune build -p graphql-select,graphql-select-openapi,graphql-gen @install @runtest
 
   opam-install:
     # Each package installed by opam from this checkout, as

@@ -458,7 +458,8 @@ module Input : sig
       field if [v] is [None]. *)
 
   val make : field list -> 'k t
-  (** [make fields] is the input object with the given fields. *)
+  (** [make fields] is the input object with the given fields. When a
+      field name appears more than once, the last value wins. *)
 
   val clear : string -> 'k t -> 'k t
   (** [clear name t] is [t] with the field [name] set to [null], whatever
@@ -657,7 +658,8 @@ module Query : sig
       The document is indented, with one field per line. With
       [~compact:true], it is on one line, with no blanks but the spaces
       between names. [operation_name] names the operation in the document
-      and in the request. *)
+      and in the request; raises [Invalid_argument] if it is not a valid
+      GraphQL name. *)
 
   val decode : 'a t -> Response.t -> ('a, Error.t) result
   (** [decode q r] is the value of the query [q] read from the response [r]
@@ -782,9 +784,8 @@ module Page : sig
     items : 'a list;  (** The page's nodes. *)
     next : 'a t Query.t option;
         (** The query that gets the next page, or [None] after the last
-            page. A page whose [endCursor] is the cursor that it was asked
-            with is the last too: asking again would give the same page
-            again. *)
+            page. A page whose [endCursor] was already asked for is the
+            last too: asking again would loop. *)
   }
 
   (** {2 For generated modules} *)

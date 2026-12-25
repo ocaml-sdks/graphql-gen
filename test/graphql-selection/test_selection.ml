@@ -2032,14 +2032,113 @@ let () =
    with
   | Ok l -> Printf.printf "  viewer: %s\n" l
   | Error e -> Format.printf "  error: %a@." O.Failure.pp e);
-  match
-    Run_pages.query
-      (budget_of
-         (answer
-            (Printf.sprintf
-               {|{"errors":[{"message":"Throttled","extensions":{"code":"THROTTLED"}}],%s}|}
-               (cost "null"))))
-      (Query.viewer User.login)
-  with
+  (match
+     Run_pages.query
+       (budget_of
+          (answer
+             (Printf.sprintf
+                {|{"errors":[{"message":"Throttled","extensions":{"code":"THROTTLED"}}],%s}|}
+                (cost "null"))))
+       (Query.viewer User.login)
+   with
   | Ok l -> Printf.printf "  viewer? %s\n" l
-  | Error e -> Format.printf "  throttled: %a@." O.Failure.pp e
+  | Error e -> Format.printf "  throttled: %a@." O.Failure.pp e);
+  (* Clearing cost and on_budget via Client.with_cost / Client.with_on_budget. *)
+  print_endline "==== clearing client cost and on_budget";
+  let called = ref 0 in
+  let body =
+    Printf.sprintf {|{"data":{"viewer":{"login":"a"}},%s}|} (cost "450")
+  in
+  let c =
+    Run_pages.Client.make
+      ~cost:(S.Cost.make ~max:1 (fun _ ~sub -> 1 + sub))
+      ~on_budget:(fun _ -> incr called)
+      (answer body)
+  in
+  let c_cleared =
+    Run_pages.Client.with_on_budget (Run_pages.Client.with_cost c None) None
+  in
+  ignore (Run_pages.query c_cleared (Query.viewer User.login));
+  Printf.printf "  on_budget calls after clearing: %d\n" !called;
+  (* Validation of max_pages < 1. *)
+  print_endline "==== max_pages < 1";
+  let one_page : string S.Page.t = { items = [ "a" ]; next = None } in
+  let check_invalid name f =
+    match f () with
+    | _ -> Printf.printf "  %s: no error?!\n" name
+    | exception Invalid_argument m -> Printf.printf "  %s: %s\n" name m
+  in
+  let dummy = Run_script.Client.make (Script.client ~quiet:true []) in
+  check_invalid "drain ~max_pages:0" (fun () ->
+      Run_script.drain dummy ~max_pages:0 one_page);
+  check_invalid "drain_all ~max_pages:0" (fun () ->
+      Run_script.drain_all dummy ~max_pages:0 []);
+  check_invalid "Fetch.drain ~max_pages:(-1)" (fun () ->
+      O.Fetch.drain ~max_pages:(-1) one_page);
+  (* 2-cycle cursor detection (A -> B -> A) across fold_pages, Page.t, and
+     Document.fold_connection. *)
+  print_endline "==== 2-cycle cursor detection";
+  let cycle_answer cursor =
+    let nodes, next =
+      match cursor with
+      | None -> ([ "a" ], "A")
+      | Some "A" -> ([ "b" ], "B")
+      | Some "B" -> ([ "c" ], "A")
+      | Some _ -> ([ "x" ], "X")
+    in
+    Printf.sprintf
+      {|{"data":{"search":{"nodes":[%s],"pageInfo":{"hasNextPage":true,"endCursor":%S}}}}|}
+      (String.concat ","
+         (List.map
+            (fun n ->
+              Printf.sprintf {|{"__typename":"Repository","name":%S}|} n)
+            nodes))
+      next
+  in
+  let search_page after =
+    Query.search ~first:1 ?after ~query:"x" ~type_:`REPOSITORY
+      (Connection.page (Search_result_item.on_repository Repository.name))
+  in
+  (match
+     Run_pages.fold_pages
+       (Run_pages.Client.make cycle_answer)
+       search_page
+       (fun acc l -> acc @ List.filter_map Fun.id l)
+       []
+   with
+  | Ok l -> Printf.printf "  fold_pages: %s\n" (String.concat ", " l)
+  | Error e -> Format.printf "  fold_pages error: %a@." O.Failure.pp e);
+  let cycle_client = Run_pages.Client.make cycle_answer in
+  (match
+     Run_pages.query cycle_client
+       (Query.search_paged ~first:1 ~query:"x" ~type_:`REPOSITORY
+          (Search_result_item.on_repository Repository.name))
+   with
+  | Error e -> Format.printf "  page query error: %a@." O.Failure.pp e
+  | Ok p -> (
+      match Run_pages.drain cycle_client p with
+      | Ok l ->
+          Printf.printf "  drain: %s\n"
+            (String.concat ", " (List.filter_map Fun.id l))
+      | Error e -> Format.printf "  drain error: %a@." O.Failure.pp e));
+  let search_jsont =
+    let repo =
+      Jsont.Object.map Fun.id
+      |> Jsont.Object.mem "name" Jsont.string ~enc:Fun.id
+      |> Jsont.Object.skip_unknown |> Jsont.Object.finish
+    in
+    Jsont.Object.map Fun.id
+    |> Jsont.Object.mem "search" (Connection.jsont repo) ~enc:Fun.id
+    |> Jsont.Object.finish
+  in
+  match
+    Run_pages.Document.fold_connection cycle_client
+      ~query:
+        "query($after: String) { search(after: $after) { nodes { name } \
+         pageInfo { hasNextPage endCursor } } }"
+      search_jsont ~connection:Fun.id
+      (fun acc l -> acc @ l)
+      []
+  with
+  | Ok l -> Printf.printf "  fold_connection: %s\n" (String.concat ", " l)
+  | Error e -> Format.printf "  fold_connection error: %a@." O.Failure.pp e

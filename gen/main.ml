@@ -28,7 +28,8 @@ let () =
          per line, then its fields)" );
     ]
     (fun a -> args := !args @ [ a ])
-    "graphql-gen --library NAME [--profile NAME] [--keep FILE] SCHEMA.json [DIR]";
+    "graphql-gen --library NAME [--profile NAME] [--keep FILE] SCHEMA.json \
+     [DIR]";
   let profile =
     match Graphql_gen.Profile.find !profile with
     | Some p -> p
@@ -59,8 +60,14 @@ let () =
         (fun (f, s) -> Printf.printf "(* ---- %s ---- *)\n%s" f s)
         (Graphql_gen.Emit.files profile ~library (load schema))
   | [ schema; dir ] ->
+      let rec mkdir_p d =
+        if not (Sys.file_exists d) then (
+          let parent = Filename.dirname d in
+          if parent <> d then mkdir_p parent;
+          Sys.mkdir d 0o755)
+      in
       let files = Graphql_gen.Emit.files profile ~library (load schema) in
-      if not (Sys.file_exists dir) then Sys.mkdir dir 0o755;
+      mkdir_p dir;
       List.iter
         (fun (f, s) ->
           Out_channel.with_open_bin (Filename.concat dir f) (fun oc ->
@@ -69,5 +76,6 @@ let () =
       Printf.eprintf "graphql-gen: %d files in %s\n" (List.length files) dir
   | _ ->
       prerr_endline
-        "usage: graphql-gen --library NAME [--profile NAME] [--keep FILE] SCHEMA.json [DIR]";
+        "usage: graphql-gen --library NAME [--profile NAME] [--keep FILE] \
+         SCHEMA.json [DIR]";
       exit 2

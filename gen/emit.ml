@@ -395,15 +395,16 @@ type arg = {
   poly : bool;
 }
 
+let is_required (a : input_value) =
+  (match a.typ with Non_null _ -> true | _ -> false) && a.default = None
+
 let args ctx ~avoid (l : input_value list) =
   let used = ref avoid in
   List.map
     (fun (a : input_value) ->
       let label = uniq !used (N.value_name a.name) in
       used := label :: !used;
-      let required =
-        (match a.typ with Non_null _ -> true | _ -> false) && a.default = None
-      in
+      let required = is_required a in
       let small = ctx.profile.small a.name in
       let ty, codec, poly = input ctx ~small a.typ in
       { a; label; required; ty; codec; poly })
@@ -426,8 +427,8 @@ let arg_item (x : arg) =
     Printf.sprintf "Field.arg %S %S %s %s" x.a.name (gql x.a.typ) x.codec
       x.label
   else
-    let t = match x.a.typ with Non_null t -> t | t -> t in
-    Printf.sprintf "Field.opt %S %S %s %s" x.a.name (gql t) x.codec (value x)
+    Printf.sprintf "Field.opt %S %S %s %s" x.a.name (gql x.a.typ) x.codec
+      (value x)
 
 let field_doc (f : field) (xs : arg list) =
   join
@@ -583,6 +584,11 @@ let pageable ctx (f : field) =
   && List.exists
        (fun (a : input_value) -> a.name = "after" && a.typ = Named "String")
        f.args
+  && not
+       (List.exists
+          (fun (a : input_value) ->
+            (a.name = "before" || a.name = "last") && is_required a)
+          f.args)
 
 (* The [_paged] variant of the connection field [f], whose value is
    [plain], on an object of type [parent], or on the root of queries if
@@ -828,7 +834,9 @@ let root_module ctx (t : full_type) ~m ~phantom:ph ~what =
          Option.value (md t.description) ~default:"";
        ]);
   Printf.bprintf b "open Graphql_select\ninclude Graphql_select.%s\n" m;
-  let used = ref [ "request"; "decode"; "prepare"; "prepare_batch" ] in
+  let used =
+    ref [ "request"; "decode"; "prepare"; "directives_key"; "prepare_batch" ]
+  in
   emit_fields ctx b ~self:ph ~used ~paged:(m = "Query") ~parent:None t.fields;
   List.iter
     (fun (d : directive) -> emit_directive ctx b ~used d)
@@ -1087,7 +1095,8 @@ let filter_module ctx (t : full_type) columns =
       let name = uniq !used (N.value_name column) in
       used := name :: !used;
       let ty, codec, _ =
-        input ctx ~small:(ctx.profile.small column) (Named typ)
+        if typ = "ID" then ("Types.any Id.t", "Id.jsont", false)
+        else input ctx ~small:(ctx.profile.small column) (Named typ)
       in
       let note =
         match dropped with
@@ -1190,6 +1199,13 @@ let input_module ctx (t : full_type) =
                    (String.concat "" required)
                    name)
         in
+        let body =
+          match xs with
+          | [] -> "Input.make []"
+          | _ ->
+              Printf.sprintf "Input.make\n    [\n      %s;\n    ]"
+                (String.concat ";\n      " (List.map field xs))
+        in
         item b
           ~doc:
             (join
@@ -1199,10 +1215,9 @@ let input_module ctx (t : full_type) =
                  list_doc (List.map (fun x -> (x.label, x.a.description)) xs);
                ])
           ~deprecation:None
-          (Printf.sprintf
-             "let make %s() : t =\n  Input.make\n    [\n      %s;\n    ]"
+          (Printf.sprintf "let make %s() : t =\n  %s"
              (String.concat "" (List.map (fun x -> param x ^ " ") xs))
-             (String.concat ";\n      " (List.map field xs)));
+             body);
         List.iter
           (fun ((x : arg), name) ->
             item b

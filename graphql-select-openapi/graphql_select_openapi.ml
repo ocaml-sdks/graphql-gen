@@ -422,15 +422,21 @@ module Fetch = struct
       Blocked
         ([ Node { key; id = k; register; estimate } ], fun () -> await cell)
 
-  let drain ?max_pages (p : _ S.Page.t) () =
-    let rec go n acc (p : _ S.Page.t) =
-      let acc = List.rev_append p.items acc in
-      match (p.next, max_pages) with
-      | None, _ -> Done (List.rev acc)
-      | Some _, Some m when n >= m -> Failed (`Page_limit m)
-      | Some q, _ -> bind_step (fetch q ()) (go (n + 1) acc)
-    in
-    go 1 [] p
+  let check_max_pages fn = function
+    | Some m when m < 1 -> invalid_arg (fn ^ ": max_pages < 1")
+    | _ -> ()
+
+  let drain ?max_pages (p : _ S.Page.t) =
+    check_max_pages "Graphql_select_openapi.Fetch.drain" max_pages;
+    fun () ->
+      let rec go n acc (p : _ S.Page.t) =
+        let acc = List.rev_append p.items acc in
+        match (p.next, max_pages) with
+        | None, _ -> Done (List.rev acc)
+        | Some _, Some m when n >= m -> Failed (`Page_limit m)
+        | Some q, _ -> bind_step (fetch q ()) (go (n + 1) acc)
+      in
+      go 1 [] p
 
   module Syntax = struct
     let ( let* ) = bind
@@ -442,6 +448,8 @@ module Fetch = struct
 end
 
 module Make (Runner : R.RUNNER) = struct
+  module String_set = Set.Make (String)
+
   let ( let* ) = Runner.Io.bind
 
   let rec iter_s f = function
@@ -495,6 +503,8 @@ module Make (Runner : R.RUNNER) = struct
       check ~batch:c.batch ~ids:c.ids;
       c
 
+    let with_cost c cost = { c with cost }
+    let with_on_budget c on_budget = { c with on_budget }
     let runner c = c.runner
   end
 
@@ -516,8 +526,12 @@ module Make (Runner : R.RUNNER) = struct
       (selection_op ?on_extensions:(on_extensions c) ~prepare:S.Mutation.prepare
          ~mutation:true ?path:c.path ~compact:c.compact ?operation_name m)
 
+  let initial_seen = function
+    | Some c -> String_set.singleton c
+    | None -> String_set.empty
+
   let fold_pages_until c ?operation_name ?after page_query f acc =
-    let rec page after acc =
+    let rec page after seen acc =
       let* r = run c (query_op c ?operation_name (page_query after)) in
       match r with
       | Error e -> Runner.Io.return (Error e)
@@ -526,18 +540,18 @@ module Make (Runner : R.RUNNER) = struct
           match (step, info) with
           | `Stop acc, _ -> Runner.Io.return (Ok acc)
           | `Continue acc, { has_next_page = true; end_cursor = Some cursor }
-            when Some cursor <> after ->
-              page (Some cursor) acc
+            when not (String_set.mem cursor seen) ->
+              page (Some cursor) (String_set.add cursor seen) acc
           | `Continue acc, _ -> Runner.Io.return (Ok acc))
     in
-    page after acc
+    page after (initial_seen after) acc
 
   let continue f acc items = Runner.Io.map (fun a -> `Continue a) (f acc items)
 
   module Document = struct
     let fold_connection_until (c : Client.t) ?operation_name ?(variables = [])
         ?(cursor = "after") ~query data ~connection f acc =
-      let rec page after acc =
+      let rec page after seen acc =
         let variables =
           List.filter (fun (k, _) -> k <> cursor) variables
           @
@@ -561,18 +575,19 @@ module Make (Runner : R.RUNNER) = struct
             match (step, info) with
             | `Stop acc, _ -> Runner.Io.return (Ok acc)
             | `Continue acc, { has_next_page = true; end_cursor = Some cursor }
-              when Some cursor <> after ->
-                page (Some cursor) acc
+              when not (String_set.mem cursor seen) ->
+                page (Some cursor) (String_set.add cursor seen) acc
             | `Continue acc, _ -> Runner.Io.return (Ok acc))
       in
-      page
-        (List.find_map
-           (fun (k, v) ->
-             if k = cursor then
-               Jsont.Json.decode Jsont.string v |> Result.to_option
-             else None)
-           variables)
-        acc
+      let first =
+        List.find_map
+          (fun (k, v) ->
+            if k = cursor then
+              Jsont.Json.decode Jsont.string v |> Result.to_option
+            else None)
+          variables
+      in
+      page first (initial_seen first) acc
 
     let fold_connection c ?operation_name ?variables ?cursor ~query data
         ~connection f acc =
@@ -600,6 +615,7 @@ module Make (Runner : R.RUNNER) = struct
     fold_next_until c ?operation_name p (continue f) acc
 
   let drain c ?operation_name ?max_pages (p : _ S.Page.t) =
+    Fetch.check_max_pages "Graphql_select_openapi.Make.drain" max_pages;
     let rec go n acc (p : _ S.Page.t) =
       let acc = List.rev_append p.items acc in
       match (p.next, max_pages) with
@@ -822,6 +838,7 @@ module Make (Runner : R.RUNNER) = struct
   let fetch (c : Client.t) = fetch_with ~batch:c.batch c
 
   let drain_all c ?operation_name ?max_pages pages =
+    Fetch.check_max_pages "Graphql_select_openapi.Make.drain_all" max_pages;
     let* r =
       fetch c ?operation_name
         (Fetch.map_p (fun p -> Fetch.catch (Fetch.drain ?max_pages p)) pages)

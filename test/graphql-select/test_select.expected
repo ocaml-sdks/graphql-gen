@@ -101,3 +101,21 @@ is_mutation:
   "query Q } { viewer { login } }"                             true
   "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } query Q { viewer { ...F } }" false
   "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } mutation M { x }" true
+  ""                                                           true
+  "  # comment only\n"                                         true
+operation_name:
+  "_Valid_1": ok (query _Valid_1 {
+  x
+})
+  "": invalid (Graphql_select: invalid operation name "")
+  "bad-name": invalid (Graphql_select: invalid operation name "bad-name")
+  "1bad": invalid (Graphql_select: invalid operation name "1bad")
+  "a b": invalid (Graphql_select: invalid operation name "a b")
+directives_key:
+  same key for Int vs Int!: false
+  batch: invalid (Graphql_select.Query.prepare_batch: the queries have other directives of the operation)
+input dedup:
+  {"b":2,"a":3}
+filter bytes and list:
+  {"tags_hasall":"AAH/","tags_hasany":"QQ=="}
+  out of range: Filter.bytes: not a byte

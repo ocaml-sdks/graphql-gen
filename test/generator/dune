@@ -2,5 +2,13 @@
 ; their documents, and canned responses decoded.
 (test
  (name test_generator)
+ (modules test_generator)
  (package graphql-gen)
  (libraries constructs graphql-select jsont jsont.bytesrw ptime))
+
+(test
+ (name test_edge_cases)
+ (modules test_edge_cases)
+ (package graphql-gen)
+ (deps edge_cases/schema.json)
+ (libraries edge_cases graphql-gen graphql-select jsont jsont.bytesrw))

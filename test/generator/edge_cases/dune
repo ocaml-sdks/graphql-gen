@@ -1,0 +1,13 @@
+; Edge cases for graphql-gen: an empty input object, a Query field named
+; directivesKey, a filter with an ID column, an optional Non_null argument
+; with a default value, and a connection with a required last argument.
+(library
+ (name edge_cases)
+ (libraries graphql-select jsont ptime))
+
+(rule
+ (targets types.ml query.ml selection.ml id.ml filter.ml connection.ml page.ml
+  empty_input.ml id_filter.ml item.ml item_connection.ml page_info.ml)
+ (deps schema.json)
+ (action
+  (run %{exe:../../../gen/main.exe} --library edge_cases --profile cloudflare schema.json .)))

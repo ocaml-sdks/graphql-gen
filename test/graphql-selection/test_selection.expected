@@ -1304,3 +1304,23 @@ query {
   request: after=-
   on_budget: remaining 2, limit 2000, reset -, restore rate 100, cost 502
   throttled: rejected: Throttled (THROTTLED)
+==== clearing client cost and on_budget
+  request: after=-
+  on_budget calls after clearing: 0
+==== max_pages < 1
+  drain ~max_pages:0: Graphql_select_openapi.Make.drain: max_pages < 1
+  drain_all ~max_pages:0: Graphql_select_openapi.Make.drain_all: max_pages < 1
+  Fetch.drain ~max_pages:(-1): Graphql_select_openapi.Fetch.drain: max_pages < 1
+==== 2-cycle cursor detection
+  request: after=-
+  request: after=A
+  request: after=B
+  fold_pages: a, b, c
+  request: after=-
+  request: after=A
+  request: after=B
+  drain: a, b, c
+  request: after=-
+  request: after=A
+  request: after=B
+  fold_connection: a, b, c

@@ -806,7 +806,17 @@ module Input = struct
         invalid_arg (Printf.sprintf "input field %s: %s" name (json_error e))
 
   let opt name codec = function None -> None | Some v -> field name codec v
-  let make l = List.filter_map Fun.id l
+
+  let make l =
+    let fields = List.filter_map Fun.id l in
+    let seen = Hashtbl.create (List.length fields) in
+    List.fold_left
+      (fun acc ((n, _) as kv) ->
+        if Hashtbl.mem seen n then acc
+        else (
+          Hashtbl.add seen n ();
+          kv :: acc))
+      [] (List.rev fields)
 
   let clear name t =
     List.filter (fun (n, _) -> n <> name) t @ [ (name, Jsont.Json.null ()) ]
@@ -855,14 +865,13 @@ module Filter = struct
   let bytes =
     Jsont.map ~kind:"bytes"
       ~enc:(fun l ->
-        base64
-          (String.concat ""
-             (List.map
-                (fun v ->
-                  if v < 0 || v > 255 then
-                    invalid_arg "Filter.bytes: not a byte"
-                  else String.make 1 (Char.chr v))
-                l)))
+        let b = Bytes.create (List.length l) in
+        List.iteri
+          (fun i v ->
+            if v < 0 || v > 255 then invalid_arg "Filter.bytes: not a byte"
+            else Bytes.set b i (Char.chr v))
+          l;
+        base64 (Bytes.unsafe_to_string b))
       Jsont.string
 
   let make l = Input.make l
@@ -880,8 +889,8 @@ module Filter = struct
   let ilike c v = cmp "_ilike" c v
   let has c v = cmp "_has" c v
   let nothas c v = cmp "_nothas" c v
-  let hasall c l = Input.field (c.name ^ "_hasall") (Jsont.list c.codec) l
-  let hasany c l = Input.field (c.name ^ "_hasany") (Jsont.list c.codec) l
+  let hasall c l = Input.field (c.name ^ "_hasall") (list c) l
+  let hasany c l = Input.field (c.name ^ "_hasany") (list c) l
   let isempty c b = Input.field (c.name ^ "_isempty") Jsont.bool b
 
   let group name l =
@@ -1292,9 +1301,9 @@ module Request = struct
       in
       go i 0 0
     in
-    let rec definitions i =
+    let rec definitions ~seen i =
       let i = skip i in
-      if i >= n then false
+      if i >= n then not seen
       else if query.[i] = '{' then next i
       else
         match word i with
@@ -1302,9 +1311,11 @@ module Request = struct
         | ("query" | "subscription" | "fragment"), _ -> next i
         | _ -> true
     and next i =
-      match after_block i with Some j -> definitions j | None -> true
+      match after_block i with
+      | Some j -> definitions ~seen:true j
+      | None -> true
     in
-    definitions 0
+    definitions ~seen:false 0
 end
 
 type plan = { request : Request.t; res : res array; dirs : directive list }
@@ -1334,13 +1345,34 @@ let directives_key (sel : (_, _) Selection.t) =
       ^ String.concat ", "
           (List.map
              (fun a ->
-               a.a_name ^ ": " ^ Format.asprintf "%a" Jsont.pp_json a.a_value)
+               a.a_name ^ ":" ^ a.a_type ^ "="
+               ^ Format.asprintf "%a" Jsont.pp_json a.a_value)
              d.d_args)
       ^ ")")
   |> List.sort compare |> String.concat " "
 
+let valid_name s =
+  let n = String.length s in
+  n > 0
+  && (match s.[0] with 'a' .. 'z' | 'A' .. 'Z' | '_' -> true | _ -> false)
+  &&
+  let rec go i =
+    i >= n
+    ||
+    match s.[i] with
+    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> go (i + 1)
+    | _ -> false
+  in
+  go 1
+
 let plan ~mutation ?members ?(compact = false) ?operation_name
     (sel : (_, _) Selection.t) =
+  Option.iter
+    (fun o ->
+      if not (valid_name o) then
+        invalid_arg
+          (Printf.sprintf "Graphql_select: invalid operation name %S" o))
+    operation_name;
   let dirs = directives sel.dirs in
   let res, block = resolve ~merge:(not mutation) ?members sel.nodes in
   let p =
@@ -1679,16 +1711,23 @@ module Mutation = Root (struct
 end)
 
 module Page = struct
+  module String_set = Set.Make (String)
+
   type 'a t = { items : 'a list; next : 'a t Query.t option }
 
   (* The cursor of the next page: none when the page says that it is the
-     last, or when it gives back the cursor that it was asked for, which
-     would ask for the same page forever. *)
-  let next_cursor after (info : Connection.page_info) =
+     last, or when it gives back a cursor that was already asked for,
+     which would loop. *)
+  let next_cursor seen (info : Connection.page_info) =
     match info with
-    | { has_next_page = true; end_cursor = Some c } when Some c <> after ->
+    | { has_next_page = true; end_cursor = Some c }
+      when not (String_set.mem c seen) ->
         Some c
     | _ -> None
+
+  let initial_seen = function
+    | Some c -> String_set.singleton c
+    | None -> String_set.empty
 
   (* The same field as the [id] of the generated modules, so that the two
      merge when both are selected. *)
@@ -1706,40 +1745,49 @@ module Page = struct
   let keep dirs (q : (_, _) Selection.t) : (_, _) Selection.t =
     { q with dirs = dirs @ q.dirs }
 
-  let rec field ~typename conn after =
+  let rec field_seen ~typename ~seen conn after =
     with_next
       (fun dirs (id, (items, info)) ->
         {
           items;
           next =
             Option.map
-              (fun c -> keep dirs (node ~typename conn id c))
-              (next_cursor after info);
+              (fun c ->
+                keep dirs
+                  (node ~typename ~seen:(String_set.add c seen) conn id c))
+              (next_cursor seen info);
         })
       (Selection.both (id ()) (conn after))
 
   (* A parent that has gone, or that is now of another type, fails the
      query: reading it as the end of the connection would drop its nodes
      without a word. *)
-  and node ~typename conn id cursor =
+  and node ~typename ~seen conn id cursor =
     Selection.required
       (Field.obj "node" "Node" Field.named
          ~args:[ Field.arg "id" "ID!" Id.jsont id ]
          (Selection.required
             (Field.on typename [ typename ]
-               (field ~typename conn (Some cursor)))))
+               (field_seen ~typename ~seen conn (Some cursor)))))
 
-  let rec root conn after =
+  let field ~typename conn after =
+    field_seen ~typename ~seen:(initial_seen after) conn after
+
+  let rec root_seen ~seen conn after =
     with_next
       (fun dirs (items, info) ->
         {
           items;
           next =
             Option.map
-              (fun c -> keep dirs (root conn (Some c)))
-              (next_cursor after info);
+              (fun c ->
+                keep dirs
+                  (root_seen ~seen:(String_set.add c seen) conn (Some c)))
+              (next_cursor seen info);
         })
       (conn after)
+
+  let root conn after = root_seen ~seen:(initial_seen after) conn after
 end
 
 module Lookup = struct

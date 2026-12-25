@@ -1,0 +1,10 @@
+query($limit: Int!, $empty: EmptyInput, $filter: IdFilter) {
+  directivesKey
+  items(limit: $limit, empty: $empty, filter: $filter)
+}
+  $limit = 5
+  $empty = {}
+  $filter = {"accountId":"A1","accountId_in":["A2"]}
+directives_key: ""
+subset Query fields: directivesKey, items
+bad keep: keep: Query has no field nope

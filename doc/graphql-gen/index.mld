@@ -1,0 +1,17 @@
+{0 graphql-gen}
+
+Generate OCaml modules for [graphql-select] from a GraphQL schema's
+introspection JSON: one module per GraphQL type, with one value per field,
+phantom types in [Types], enums as polymorphic variants, input object
+builders, Relay connections, and the schema's descriptions as
+documentation.
+
+The package installs both the [graphql-gen] command and the library
+[Graphql_gen]. See
+{{:https://github.com/ocaml-sdks/graphql-gen/blob/main/doc/generator.md}Generating
+the modules of a GraphQL API} for command-line usage, profiles and keep
+lists.
+
+{1 Modules}
+
+{!modules: Graphql_gen}

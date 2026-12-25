@@ -283,4 +283,48 @@ let () =
       "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } query Q { viewer \
        { ...F } }";
       "fragment F on User { bio(arg: \"\"\"\\\"\"\"\"\"\") } mutation M { x }";
+      "";
+      "  # comment only\n";
     ]
+
+(* Operation name validation, directives_key with argument types, Input.make
+   deduplication, Filter.bytes and Filter.hasall/hasany custom list codecs. *)
+let () =
+  print_endline "operation_name:";
+  let q = Field.scalar "x" "String" Field.(non_null named) Jsont.string in
+  List.iter
+    (fun name ->
+      match Query.request ~operation_name:name q with
+      | r -> Printf.printf "  %S: ok (%s)\n" name (String.trim r.query)
+      | exception Invalid_argument m ->
+          Printf.printf "  %S: invalid (%s)\n" name m)
+    [ "_Valid_1"; ""; "bad-name"; "1bad"; "a b" ];
+  print_endline "directives_key:";
+  let d1 = Field.directive "d" [ Field.arg "x" "Int" Jsont.int 1 ] q
+  and d2 = Field.directive "d" [ Field.arg "x" "Int!" Jsont.int 1 ] q in
+  Printf.printf "  same key for Int vs Int!: %b\n"
+    (Query.directives_key d1 = Query.directives_key d2);
+  (match Query.prepare_batch [ d1; d2 ] with
+  | _ -> print_endline "  batch: built?!"
+  | exception Invalid_argument m -> Printf.printf "  batch: invalid (%s)\n" m);
+  print_endline "input dedup:";
+  let inp =
+    Input.make
+      [
+        Input.field "a" Jsont.int 1;
+        Input.field "b" Jsont.int 2;
+        Input.field "a" Jsont.int 3;
+      ]
+  in
+  Printf.printf "  %s\n"
+    (Result.get_ok (Jsont_bytesrw.encode_string Input.jsont inp));
+  print_endline "filter bytes and list:";
+  let col = Filter.column ~list:Filter.bytes "tags" Jsont.int in
+  let f =
+    Filter.make [ Filter.hasall col [ 0; 1; 255 ]; Filter.hasany col [ 65 ] ]
+  in
+  Printf.printf "  %s\n"
+    (Result.get_ok (Jsont_bytesrw.encode_string Input.jsont f));
+  match Jsont.Json.encode' Filter.bytes [ 256 ] with
+  | _ -> print_endline "  out of range: encoded?!"
+  | exception Invalid_argument m -> Printf.printf "  out of range: %s\n" m

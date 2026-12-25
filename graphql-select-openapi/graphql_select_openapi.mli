@@ -77,7 +77,9 @@ module Document : sig
         treat mutations apart: GitHub's sends them one at a time, and a
         query as any other read ({!Query.op}). By default, the
         request is a mutation if the document has one, as
-        {!Graphql_select.Request.is_mutation} tells. It is sent with
+        {!Graphql_select.Request.is_mutation} tells, whatever
+        [operation_name] selects: pass [~mutation:false] for a query in a
+        document that also defines a mutation. It is sent with
         [POST] either way.
 
       A GraphQL server answers with data, errors or both, and with status
@@ -401,7 +403,8 @@ module Fetch : sig
       round: [map_p drain pages] gets the next pages of all of [pages] in
       the same rounds, beside the other fetches of each round, as
       {!Make.drain_all} does. With [~max_pages:n], it fails with
-      [`Page_limit n] rather than get more than [n] pages, [p] included. *)
+      [`Page_limit n] rather than get more than [n] pages, [p] included.
+      Raises [Invalid_argument] if [max_pages] is below 1. *)
 
   val catch : 'a t -> ('a, failure) result t
   (** [catch t] gives the failure of [t] as a value, so that it does not
@@ -496,6 +499,14 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
         [with_ ~batch:2 c] for requests that time out. The settings not
         given are those of [c]. *)
 
+    val with_cost : t -> Graphql_select.Cost.t option -> t
+    (** [with_cost c cost] is the client [c] with [cost] as its cost rule,
+        or none if [cost] is [None]. *)
+
+    val with_on_budget : t -> (Budget.t -> unit) option -> t
+    (** [with_on_budget c f] is the client [c] with [f] as its budget
+        callback, or none if [f] is [None]. *)
+
     val runner : t -> Runner.client
     (** The runner's client. *)
   end
@@ -549,7 +560,7 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
         default, or [cursor]. The first request sends the cursor of
         [variables], if it has one. Each next request sets the cursor to
         the previous page's [endCursor], as long as [hasNextPage] is true
-        and the cursor changes.
+        and the cursor has not been asked for yet.
 
         A page with errors stops the fold with [`Field ([], errors)], even
         if it has data: the fold cannot tell which part of the data the
@@ -589,8 +600,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       connection, with {!Graphql_select.Connection.page};
       [query cursor] passes [cursor] as the connection's [after]
       argument. The next query takes the page's [endCursor], as long as
-      [hasNextPage] is true and the cursor changes. [after] is the first
-      cursor; there is none by default.
+      [hasNextPage] is true and the cursor has not been asked for yet.
+      [after] is the first cursor; there is none by default.
 
       For example, with the module [Repository] that graphql-gen
       generates from GitHub's schema, the titles of a repository's open
@@ -684,7 +695,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       it, in order, as {!fold_next} gets them. With [~max_pages:n], it
       fails with [`Page_limit n] rather than get more than [n] pages,
       [page] included: a guard against a connection far longer than
-      expected. To keep the nodes of the first pages, use
+      expected. Raises [Invalid_argument] if [max_pages] is below 1. To
+      keep the nodes of the first pages, use
       {!fold_next_until}. For example, the names of
       all the labels of an issue, from the page that a query got with
       [Issue.labels_paged ~first:100 Label.name]:
@@ -730,7 +742,8 @@ module Make (Runner : Openapi_runner.RUNNER) : sig
       queries than the rule's limit allows, by their estimates, so that an
       API that limits the cost of a request, such as Shopify, does not
       reject it. The requests are sent one after another. [max_pages] is
-      as for {!drain}, for each page of [pages]. *)
+      as for {!drain}, for each page of [pages]; raises [Invalid_argument]
+      if it is below 1. *)
 
   val fetch :
     Client.t ->

@@ -1,11 +1,12 @@
 (** A part of a schema, for a library of the types that a program uses
     rather than all of them.
 
-    A keep list names types and, for each, the fields to keep. The part
+    A keep list names types and, for each, the fields to keep. A type may
+    appear more than once, and its fields are combined. The part
     of the schema is what is reachable from the root of queries and from
     the types the list names, through the types of the fields kept, of
     their arguments and of input objects' fields. A type that the list
-    names keeps the fields it names, or all of them if it names none;
+    names keeps the fields it names, or all of them if an entry names none;
     another type keeps all its fields. The root of mutations is kept only
     if the list names it or a field reaches it. The members of unions and
     the types that implement interfaces are kept only if something else
